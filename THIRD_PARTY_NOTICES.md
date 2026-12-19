@@ -76,6 +76,15 @@ Copyright (c) 2025 models.dev
 
 Source: <https://github.com/ccusage/ccusage/blob/60377f71a96b185be209ef8ad1d7725944a6486a/rust/crates/ccusage-core/src/models-dev-pricing.json>
 
+## Additional offline rates maintained by CAM
+
+Patch 0004 adds text-token reference rates reviewed on 2026-12-20 from
+[OpenAI](https://developers.openai.com/api/docs/models/gpt-6.3-astra) and
+[Google](https://aistudio.google.com/docs/pricing). CAM maintains the
+[Antigravity](https://antigravity.google/docs/models/) model ID mappings.
+These additions are recorded separately from both upstream snapshots in
+`pricing/pricing-manifest.json`.
+
 ## JavaScript dependencies shipped in the product
 
 The application bundles exactly these runtime npm packages (all MIT):

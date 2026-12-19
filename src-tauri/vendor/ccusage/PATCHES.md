@@ -265,3 +265,25 @@ price-sensitive assertions, and checks offline rates for GPT-6 Sol, Gemini
 rate agrees with OpenAI's [GPT-5.6 Sol model page](https://developers.openai.com/api/docs/models/gpt-5.6-sol),
 which describes the promotional price and 2× input / 1.5× output long-context
 rates. This is an API-equivalent estimate, not a subscription charge.
+
+## 0004 — Offline GPT-6.3 Astra and Gemini supplement (2026-12-20)
+
+Apply `patches/0004-astra-gemini-pricing.patch` **after** both pinned snapshot
+merges. It adds one LiteLLM-format key and seven models.dev-format keys.
+No parser, upstream key, dependency, or network behavior changes. Both final
+hashes and the supplement digest are recorded in the pricing manifest.
+
+- [OpenAI](https://developers.openai.com/api/docs/models/gpt-6.3-astra) lists
+  standard text rates, 30-minute cache writes, Fast (2×) and a whole-request
+  tier above 272,000 input tokens. The primary map supplies Fast. The models.dev
+  map supplies the tier boundary and rates to both Codex aggregation and pricing.
+- [Google](https://aistudio.google.com/docs/pricing) lists standard text rates
+  for Carbon, Neon, Hydrogen and Helium. Use exact-only keys, including
+  `gemini-4-helium` for `gemini-helium` and `gemini-4-hydrogen-tiered-high`
+  for Hydrogen. These [Antigravity](https://antigravity.google/docs/models/)
+  names are reference-price mappings. Keep raw model IDs unchanged and do not
+  extend these prices to arbitrary suffixes.
+
+When refreshing upstream snapshots, recheck the supplement against the new
+keys and provider rates. Remove superseded entries before regenerating the
+patch. The history worker test covers the tier boundary and unknown models.

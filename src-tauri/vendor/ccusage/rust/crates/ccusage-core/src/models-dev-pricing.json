@@ -1,4 +1,75 @@
 {
+	"gemini-4-carbon": {
+		"cost": {
+			"cache_read": 0.2,
+			"input": 4,
+			"output": 20
+		},
+		"exactOnly": true
+	},
+	"gemini-4-helium": {
+		"cost": {
+			"cache_read": 0.075,
+			"input": 1.5,
+			"output": 7.5
+		},
+		"exactOnly": true
+	},
+	"gemini-4-hydrogen": {
+		"cost": {
+			"cache_read": 0.075,
+			"input": 1.5,
+			"output": 7.5
+		},
+		"exactOnly": true
+	},
+	"gemini-4-hydrogen-tiered-high": {
+		"cost": {
+			"cache_read": 0.075,
+			"input": 1.5,
+			"output": 7.5
+		},
+		"exactOnly": true
+	},
+	"gemini-4-neon": {
+		"cost": {
+			"cache_read": 0.15,
+			"input": 3,
+			"output": 15
+		},
+		"exactOnly": true
+	},
+	"gemini-helium": {
+		"cost": {
+			"cache_read": 0.075,
+			"input": 1.5,
+			"output": 7.5
+		},
+		"exactOnly": true
+	},
+	"gpt-6.3-astra": {
+		"cost": {
+			"cache_read": 0.4,
+			"cache_write": 10,
+			"input": 8,
+			"output": 40,
+			"tiers": [
+				{
+					"cache_read": 0.8,
+					"cache_write": 20,
+					"input": 16,
+					"output": 60,
+					"tier": {
+						"size": 272000,
+						"type": "context"
+					}
+				}
+			]
+		},
+		"limit": {
+			"context": 1050000
+		}
+	},
 	"@cf/aisingapore/gemma-sea-lion-v4-27b-it": {
 		"cost": {
 			"input": 0.351,
