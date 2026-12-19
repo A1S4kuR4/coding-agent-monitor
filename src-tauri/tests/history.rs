@@ -200,7 +200,19 @@ fn worker_prices_astra_and_gemini_but_keeps_mixed_unknown_costs_unavailable() {
     let week = history(7);
     // USD including cache reads. Astra uses $8/$0.40/$40 per million
     // (fresh/cached/output) on Jan 2 and $16/$0.80/$60 on Jan 3.
-    let expected = [0.159, 0.159, 0.318, 0.424, 0.159, 1.456, 2.892016];
+    let gemini_cost = |input: f64, cache: f64, output: f64| {
+        (100_000.0 * input + 20_000.0 * cache + 1_000.0 * output) / 1_000_000.0
+    };
+    let hydrogen = gemini_cost(1.5, 0.075, 7.5);
+    let expected = [
+        hydrogen,
+        hydrogen,
+        gemini_cost(3.0, 0.15, 15.0),
+        gemini_cost(4.0, 0.2, 20.0),
+        gemini_cost(1.5, 0.075, 7.5),
+        1.456,
+        2.892016,
+    ];
     assert_eq!(week.days.len(), expected.len());
     for (day, cost) in week.days.iter().zip(expected) {
         assert_eq!(day.cost_unknown_reason, None, "{}", day.date);
