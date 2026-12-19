@@ -45,13 +45,13 @@ const EXPECTED = {
 	},
 	litellm: {
 		commit: "2dccc0dc79143043889bfaf2a9ecb315e5b197e8",
-		sha256: "218f5897320879a2518cdcba185aa5c36929efd2ad04361bf83706fb37d0ae2a",
+		sha256: "4d872411cbc5bf8d536abfe7c095fb373ffa403cc00016edd51622ba731ceff7",
 		sourceSha256: "29906a2b1e9eca5b591bc6b30013fb57e298677cf5c77f29144a7846928dc46d",
 	},
 	modelsDev: {
 		commit: "60377f71a96b185be209ef8ad1d7725944a6486a",
-		entries: 3164,
-		sha256: "5a3c440b63b40abbee02d2cc4ef0a48950aa4407569bab21ea6c97d38596eea5",
+		entries: 3171,
+		sha256: "f2cf59d82de62100cf15847b5af450a10cca6b9fa03297cd6b4ebdc53f1e96da",
 		sourceSha256: "37ea6f07834a43a88873bc22835f13b3fe53cd1c6fd51f383e0545a025d56173",
 		rulesSha256: "57dff8900c025ae3b2e3583247b0f7babba47ba73536af6a643bf0cd0bc81365",
 		// pristine v20.0.20 blob; the vendored snapshot adds one additive entry
@@ -204,6 +204,16 @@ function main() {
 
 	// --- 4. pricing -----------------------------------------------------------
 	const pricingManifest = JSON.parse(tracked.get("pricing/pricing-manifest.json")?.toString("utf8") ?? "{}");
+	const supplement = parseTomlSection(upstreamToml, "pricing_supplement");
+	const ratePatch = "patches/0004-astra-gemini-pricing.patch";
+	check(
+		"CAM pricing supplement matches both manifests",
+		supplement?.patch_file === ratePatch &&
+			ratePatch === `patches/${pricingManifest.supplement?.patch}` &&
+			manifest.has(ratePatch) &&
+			manifest.get(ratePatch) === supplement.sha256 &&
+			supplement.sha256 === pricingManifest.supplement.sha256,
+	);
 	const litellmBuffer = tracked.get("pricing/litellm-pricing.json");
 	check(
 		"LiteLLM snapshot SHA-256 matches pin",

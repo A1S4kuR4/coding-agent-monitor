@@ -133,6 +133,102 @@ fn concurrent_ranges_timezones_sources_and_unknown_cost_are_isolated() {
 }
 
 #[test]
+fn worker_prices_astra_and_gemini_but_keeps_mixed_unknown_costs_unavailable() {
+    use coding_agent_monitor_lib::usage::CostUnknownReason;
+
+    let root = common::fixture_root("offline-pricing");
+    let _env = common::isolate_env(&root);
+    supervisor::set_worker_exe_override(env!("CARGO_BIN_EXE_coding-agent-monitor").into());
+
+    // Codex includes cached tokens in input. The whole request changes rate
+    // above 272k, even though the uncached part is below the threshold.
+    let astra = |timestamp: &str, input: u64| {
+        serde_json::json!({
+            "timestamp": timestamp,
+            "type": "event_msg",
+            "payload": {"type": "token_count", "info": {
+                "model": "gpt-6.3-astra",
+                "last_token_usage": {
+                    "input_tokens": input, "cached_input_tokens": 100_000,
+                    "output_tokens": 1_000, "reasoning_output_tokens": 0,
+                    "total_tokens": input + 1_000
+                }
+            }}
+        })
+        .to_string()
+    };
+    common::write_codex_session(
+        &root,
+        "astra.jsonl",
+        &[
+            astra("2026-01-02T12:00:00Z", 272_000),
+            astra("2026-01-03T12:00:00Z", 272_001),
+        ],
+    );
+
+    // One model per day, then a mixed day just outside the 7-day window.
+    let gemini = |model: &str, days_before_jan_2: u64, id: &str| {
+        let timestamp = common::DAY_1_SECONDS - days_before_jan_2 * 86_400;
+        common::generation_blob(model, timestamp, 0, 100_000, 20_000, 1_000, id)
+    };
+    common::write_antigravity_db(
+        &root.join("antigravity"),
+        "pricing.db",
+        &[
+            gemini("gemini-4-hydrogen", 5, "h"),
+            gemini("gemini-4-hydrogen-tiered-high", 4, "h-high"),
+            gemini("gemini-4-neon", 3, "ne"),
+            gemini("gemini-4-carbon", 2, "c"),
+            gemini("gemini-4-helium", 1, "he"),
+            gemini("gemini-4-carbon", 6, "priced"),
+            gemini("MODEL_PLACEHOLDER_CAM_UNKNOWN", 6, "unpriced"),
+        ],
+    );
+    let history = |days| {
+        let mut req = request(&root, days, "UTC");
+        req.agents = ["codex", "antigravity"]
+            .into_iter()
+            .map(|agent| AgentSpecV1 {
+                agent: agent.into(),
+                source: DataSourceV1::Paths {
+                    roots: vec![root.join(agent).to_string_lossy().into_owned()],
+                },
+            })
+            .collect();
+        normalized(&req)
+    };
+    let week = history(7);
+    // USD including cache reads. Astra uses $8/$0.40/$40 per million
+    // (fresh/cached/output) on Jan 2 and $16/$0.80/$60 on Jan 3.
+    let expected = [0.159, 0.159, 0.318, 0.424, 0.159, 1.456, 2.892016];
+    assert_eq!(week.days.len(), expected.len());
+    for (day, cost) in week.days.iter().zip(expected) {
+        assert_eq!(day.cost_unknown_reason, None, "{}", day.date);
+        let actual = day.estimated_cost_usd.expect("priced day");
+        assert!(
+            (actual - cost).abs() < 1e-9,
+            "{}: {actual} vs {cost}",
+            day.date
+        );
+    }
+    assert!((week.estimated_cost_usd.unwrap() - expected.iter().sum::<f64>()).abs() < 1e-9);
+    let month = history(30);
+    let mixed = month
+        .days
+        .iter()
+        .find(|day| day.date == "2025-12-27")
+        .unwrap();
+    assert_eq!(mixed.total_tokens, 242_000);
+    assert_eq!(
+        mixed.cost_unknown_reason,
+        Some(CostUnknownReason::MissingModelPricing)
+    );
+    assert_eq!(mixed.estimated_cost_usd, None);
+    assert_eq!(month.estimated_cost_usd, None);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn history_empty_calendar_boundaries_and_failure_never_fill_success() {
     use coding_agent_monitor_lib::collector::snapshot_protocol::CollectorSnapshotResponseV1;
     let empty = CollectorSnapshotResponseV1::ok("empty", vec![]);

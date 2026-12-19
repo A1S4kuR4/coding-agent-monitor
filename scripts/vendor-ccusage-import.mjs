@@ -20,7 +20,8 @@
 //      models.dev pricing entry, the in-process PoC seam, and the pricing
 //      refresh's fixed-rate test expectation;
 //   5. fetch pinned pricing refreshes and merge them over the v20.0.20
-//      snapshots, retaining keys removed upstream for historical records;
+//      snapshots, retaining keys removed upstream for historical records,
+//      then apply the reviewed CAM price supplement (0004);
 //   6. copy the committed PATCHES.md (never regenerated here) and write
 //      UPSTREAM.toml / pricing-manifest.json / MANIFEST.sha256;
 //   7. byte-compare every staged file against the committed vendor blobs —
@@ -118,6 +119,7 @@ function mergePricingSnapshot(previous, current, indentation) {
 // not apply to the v20.0.20 split architecture). 0002 is the baseline CAM
 // patch; 0003 updates one price-sensitive test for the separately pinned data.
 const CAM_PATCHES = ["0002-cam-downstream-v20.0.20.patch", "0003-pricing-refresh-test.patch"];
+const PRICING_PATCH = "0004-astra-gemini-pricing.patch";
 const REFERENCE_PATCHES = ["0001-antigravity-c58c1b3.patch"];
 
 // v20.0.20 archive digests observed during the 2026-08-29 import. GitHub
@@ -347,7 +349,7 @@ function main() {
 	fs.writeFileSync(path.join(staging, "patches", "0001-antigravity-c58c1b3.patch"), prDiff);
 
 	// 3. Apply the CAM downstream patch series to the pristine export.
-	for (const patchFile of CAM_PATCHES) {
+	function applyPatch(patchFile) {
 		const repoPatch = path.join(vendorRoot, "patches", patchFile);
 		if (!fs.existsSync(repoPatch)) {
 			throw new Error(`CAM patch missing from the repository: ${repoPatch}`);
@@ -361,7 +363,7 @@ function main() {
 			maxBuffer: 64 * 1024 * 1024,
 		});
 	}
-	fs.rmSync(path.join(staging, ".git"), { recursive: true, force: true });
+	for (const patchFile of CAM_PATCHES) applyPatch(patchFile);
 	for (const patchFile of REFERENCE_PATCHES) {
 		if (!fs.existsSync(path.join(vendorRoot, "patches", patchFile))) {
 			throw new Error(`reference patch missing from the repository: ${patchFile}`);
@@ -404,6 +406,12 @@ function main() {
 	fs.writeFileSync(modelsDevPath, mergedModelsDev.buffer);
 	fs.writeFileSync(path.join(staging, "rust", "crates", "ccusage-core", "src", "models-dev-catalog-rules.json"), rulesBuffer);
 
+	// Apply the additive rate patch after both merges. Its context and the
+	// final table digests are checked independently of the upstream pins.
+	applyPatch(PRICING_PATCH);
+	fs.rmSync(path.join(staging, ".git"), { recursive: true, force: true });
+	const litellmBuffer = fs.readFileSync(path.join(staging, "pricing", "litellm-pricing.json"));
+
 	// 5. Preserve the committed PATCHES.md (hand-written; never regenerated).
 	const patchesDoc = path.join(vendorRoot, "PATCHES.md");
 	if (!fs.existsSync(patchesDoc)) {
@@ -421,12 +429,22 @@ function main() {
 		path.join(staging, "pricing", "pricing-manifest.json"),
 		`${JSON.stringify(
 			{
+				supplement: {
+					patch: PRICING_PATCH,
+					sha256: sha256(fs.readFileSync(path.join(staging, "patches", PRICING_PATCH))),
+					reviewed: "2026-12-20",
+					sources: [
+						"https://developers.openai.com/api/docs/models/gpt-6.3-astra",
+						"https://aistudio.google.com/docs/pricing",
+						"https://antigravity.google/docs/models/",
+					],
+				},
 				litellm: {
 					source: litellmRefreshUrl,
 					commit: PRICING_REFRESH.litellm.commit,
 					file: BASELINE.litellm.file,
-					sha256: sha256(mergedLitellm.buffer),
-					bytes: mergedLitellm.buffer.length,
+					sha256: sha256(litellmBuffer),
+					bytes: litellmBuffer.length,
 					sourceSha256: PRICING_REFRESH.litellm.sha256,
 					baselineCommit: BASELINE.litellm.commit,
 					baselineSha256: BASELINE.litellm.sha256,
@@ -473,11 +491,15 @@ patch_file = "patches/0001-antigravity-c58c1b3.patch"
 license = "MIT"
 note = "closed, unmerged downstream patch; ported manually onto v20.0.20 by 0002; pricing refresh and its test patch 0003 are recorded in PATCHES.md"
 
+[pricing_supplement]
+patch_file = "patches/${PRICING_PATCH}"
+sha256 = "${sha256(fs.readFileSync(path.join(staging, "patches", PRICING_PATCH)))}"
+
 [litellm_pricing]
 repo = "${BASELINE.litellm.repo}"
 commit = "${PRICING_REFRESH.litellm.commit}"
 file = "${BASELINE.litellm.file}"
-sha256 = "${sha256(mergedLitellm.buffer)}"
+sha256 = "${sha256(litellmBuffer)}"
 source_sha256 = "${PRICING_REFRESH.litellm.sha256}"
 baseline_commit = "${BASELINE.litellm.commit}"
 baseline_sha256 = "${BASELINE.litellm.sha256}"
