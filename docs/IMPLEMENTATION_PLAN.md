@@ -3,7 +3,12 @@
 Status legend: `[x]` completed for the stated phase; `[ ]` was outstanding at
 the time of that record. Neither checkbox implies a current release gate PASS.
 
-> **Current status (2026-09-25): v0.5.1 is published for Windows 11 x64.**
+> **v0.5.2 was published for Windows 11 x64 on 2026-12-20 (UTC+8).**
+> This patch restores offline cost estimates for GPT-6.3 Astra and Gemini
+> Carbon, Neon, Hydrogen and Helium. Review the [pricing sources](PRICING_MAINTENANCE.md)
+> and [release verification](V0.5.2_RELEASE_VERIFICATION.md) for coverage and limitations.
+>
+> **v0.5.1 released baseline (2026-09-25).**
 > This release refines frontend text and refreshes bundled offline pricing.
 > The user explicitly chose to hide all on-screen coverage notices for
 > recoverable skipped records in successful collections while retaining
@@ -70,6 +75,7 @@ the time of that record. Neither checkbox implies a current release gate PASS.
 | v0.4 development history | [v0.4 development and acceptance plan](V0.4_DEVELOPMENT_AND_ACCEPTANCE_PLAN.md) — T00–T06 complete; T07 implemented (2026-09-07; native/performance limitations in §11.8); T08 research completed and revised ([feasibility study R1](QUOTA_MONITOR_FEASIBILITY.md), §11.9); T09–T10 inactive candidates |
 | v0.5 release identity, gates and disclosed limits | [Verification](V0.5_RELEASE_VERIFICATION.md), [release notes](V0.5_RELEASE_NOTES.md), [manual walkthrough](V0.5_MANUAL_WALKTHROUGH_2026-09-18.md) |
 | v0.5.1 release scope, gates and public assets | [Development and acceptance plan](V0.5.1_DEVELOPMENT_AND_ACCEPTANCE_PLAN.md), [release notes](V0.5.1_RELEASE_NOTES.md), [verification](V0.5.1_RELEASE_VERIFICATION.md), [pricing maintenance](PRICING_MAINTENANCE.md) |
+| v0.5.2 offline pricing repair | [Plan](V0.5.2_DEVELOPMENT_AND_ACCEPTANCE_PLAN.md), [notes](V0.5.2_RELEASE_NOTES.md), [verification](V0.5.2_RELEASE_VERIFICATION.md) |
 | Documentation audit and remaining maintenance observations | [2026-09-06 audit](DOCUMENTATION_AUDIT_2026-09-06.md) |
 
 ## Phase 1 — Project Scaffold

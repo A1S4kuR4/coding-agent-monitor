@@ -4,11 +4,10 @@ This checklist separates publishing the source repository from distributing a
 Windows installer. The source can be published before every installer gate is
 closed, provided the repository is clearly marked pre-release.
 
-**Current release:** [v0.5.1](https://github.com/A1S4kuR4/coding-agent-monitor/releases/tag/v0.5.1),
-published 2026-09-25. The frozen installers, disclosed coverage limits and
-remote asset verification are recorded in
-[the verification record](V0.5.1_RELEASE_VERIFICATION.md). The previous public
-release was [v0.5.0](https://github.com/A1S4kuR4/coding-agent-monitor/releases/tag/v0.5.0).
+[v0.5.2](https://github.com/A1S4kuR4/coding-agent-monitor/releases/tag/v0.5.2)
+is the current Windows 11 x64 release. The [verification record](V0.5.2_RELEASE_VERIFICATION.md)
+covers both installers, checksums, public asset verification and coverage limits.
+The previous release was [v0.5.1](https://github.com/A1S4kuR4/coding-agent-monitor/releases/tag/v0.5.1).
 The preparation and v0.1/v0.2
 sections below retain dated evidence (including old sidecar packaging and audit
 counts). They are not current setup instructions or fresh security scans. Use
@@ -211,3 +210,12 @@ did not rebuild, reinstall, or re-run the historical acceptance/security suite.
   digests and authenticated re-downloaded bytes match; the downloaded checksum
   file verifies both installers. Exact sizes and SHA-256 values are in the
   [publication result](V0.5.1_RELEASE_VERIFICATION.md#public-release-result-2026-09-25).
+
+## v0.5.2 release record (2026-12-20 UTC+8)
+
+- [x] Reproduce the additive pricing patch and retain the original price keys.
+- [x] Verify local tests, release-branch CI and main CI for [PR #34](https://github.com/A1S4kuR4/coding-agent-monitor/pull/34).
+- [x] Verify the two unsigned installer payloads and run the same synthetic
+  pricing requests through the previous and new workers.
+- [x] Publish the annotated tag, MSI, NSIS and SHA-256 file. Verify the public
+  downloads against the [frozen artifacts](V0.5.2_RELEASE_VERIFICATION.md).

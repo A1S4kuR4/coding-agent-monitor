@@ -11,16 +11,14 @@ v20.0.20 的采集源码与 Antigravity 的 downstream 移植直接编译进产�
 
 > 不打开命令行，也能随时查看本机 Coding Agent 今天用了多少 Token。
 
-> **当前版本：v0.5.1**。从
-> [GitHub Release](https://github.com/A1S4kuR4/coding-agent-monitor/releases/tag/v0.5.1)
+> **当前版本为 v0.5.2**。从
+> [GitHub Release](https://github.com/A1S4kuR4/coding-agent-monitor/releases/tag/v0.5.2)
 > 下载 MSI / NSIS 安装包；仅官方支持 Windows 11 x64。安装包未签名，可能出现
 > SmartScreen/未知发布者提示，请核对 Release 附带的 SHA-256 校验值。
-> v0.5.1 隐藏成功采集时可恢复跳过记录的界面覆盖提示，并扩充随安装包固定的
-> 离线参考价格表；有跳过记录时，用量可能低于完整本地记录。MSI 两次指定安装
-> 目录测试失败；托盘菜单操作、原生 DPI/文本/主题/动态效果、干净离线主机、
-> 真实登录/重启与睡眠/唤醒、完整非 ASCII 用户目录 GUI 场景 **未运行**。
-> 详见 [v0.5.1 验证记录](docs/V0.5.1_RELEASE_VERIFICATION.md)与
-> [发行说明](docs/V0.5.1_RELEASE_NOTES.md)。
+> v0.5.2 补齐了 GPT-6.3 Astra、Gemini Carbon、Neon、Hydrogen 和 Helium 的
+> 离线参考价格。升级后刷新即可重算已有记录。模型缺价时完整费用仍不可用。
+> 成功采集若跳过部分记录，界面不提示，用量可能偏低。旧版 MSI 可能沿用上次的安装目录。
+> 详见[验证记录](docs/V0.5.2_RELEASE_VERIFICATION.md)与[发行说明](docs/V0.5.2_RELEASE_NOTES.md)。
 
 ## v0.4.0 本地候选包（历史记录）
 
@@ -236,9 +234,9 @@ Rust 采集源码 vendored 进本仓库（含可审计的补丁与定价快照�
 
 # 项目状态
 
-> 已发布版本为 `0.5.1`。发布资产与校验记录见
+> 已发布版本为 `0.5.2`。发布资产与校验记录见
 > [发布清单](docs/OPEN_SOURCE_RELEASE_CHECKLIST.md)；本轮实际结果见
-> [v0.5.1 验证记录](docs/V0.5.1_RELEASE_VERIFICATION.md)。
+> [v0.5.2 验证记录](docs/V0.5.2_RELEASE_VERIFICATION.md)。
 
 v0.3 的主要变化：采集从外部 ccusage sidecar 切换为 vendored 源码 + 单 EXE 隔离
 worker，并对 17 个 Agent 完成非空 fixture 对照；reasoning 分类精度提升；缺价成本语义修正为
