@@ -1,7 +1,8 @@
-use std::sync::{Arc, Condvar, Mutex};
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime};
 
 use chrono::{DateTime, NaiveDate, SecondsFormat, Utc};
+use jiff::{tz::TimeZone, Timestamp};
 use serde::{Deserialize, Serialize};
 
 use crate::{collector::worker_runner, error::AppError};
@@ -13,7 +14,7 @@ use super::UsageSummary;
 /// delayed/failed cycle without labelling normally refreshed data as stale.
 pub const STALE_AFTER: Duration = Duration::from_secs(10 * 60);
 const RESULT_FRESH_FOR: Duration = worker_runner::RESULT_FRESH_FOR;
-const WINDOW_DAYS: i64 = 6;
+const WINDOW_DAYS: u8 = 7;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -24,9 +25,13 @@ pub struct UsageScope {
 }
 
 impl UsageScope {
-    fn from_reading(reading: &ClockReading) -> Self {
+    pub(crate) fn current(days: u8) -> Self {
+        Self::from_reading(&SystemClock.read(), days)
+    }
+
+    fn from_reading(reading: &ClockReading, days: u8) -> Self {
         Self {
-            start_date: (reading.local_date - chrono::Duration::days(WINDOW_DAYS))
+            start_date: (reading.local_date - chrono::Duration::days(i64::from(days) - 1))
                 .format("%Y-%m-%d")
                 .to_string(),
             end_date: reading.local_date.format("%Y-%m-%d").to_string(),
@@ -149,10 +154,25 @@ struct SystemClock;
 
 impl StateClock for SystemClock {
     fn read(&self) -> ClockReading {
-        ClockReading {
-            now_utc: Utc::now(),
-            local_date: chrono::Local::now().date_naive(),
-            time_zone: system_time_zone(),
+        ClockReading::at(Timestamp::now(), TimeZone::system())
+    }
+}
+
+impl ClockReading {
+    fn at(now: Timestamp, zone: TimeZone) -> Self {
+        // Jiff may cache the system zone. Derive the calendar day from that
+        // same zone so the query bounds agree with the worker's buckets.
+        let date = zone.to_datetime(now).date();
+        Self {
+            now_utc: DateTime::from(SystemTime::from(now)),
+            local_date: NaiveDate::from_ymd_opt(
+                i32::from(date.year()),
+                date.month() as u32,
+                date.day() as u32,
+            )
+            .expect("Jiff calendar dates fit in chrono"),
+            // Unnamed zones use the worker's existing Jiff system fallback.
+            time_zone: zone.iana_name().unwrap_or("system").to_owned(),
         }
     }
 }
@@ -185,7 +205,7 @@ struct RuntimeState {
 /// restore the previous one without rewriting any of its timestamps.
 pub struct CollectionCoordinator {
     runtime: Mutex<RuntimeState>,
-    completed: Condvar,
+    refresh_lock: Mutex<()>,
     clock: Arc<dyn StateClock>,
     collector: Arc<dyn UsageCollector>,
     store: Arc<dyn SnapshotStore>,
@@ -209,7 +229,7 @@ impl CollectionCoordinator {
     pub fn with_store(store: Arc<dyn SnapshotStore>) -> Self {
         Self {
             runtime: Mutex::new(RuntimeState::default()),
-            completed: Condvar::new(),
+            refresh_lock: Mutex::new(()),
             clock: Arc::new(SystemClock),
             collector: Arc::new(ProductionCollector),
             store,
@@ -254,6 +274,9 @@ impl CollectionCoordinator {
     where
         F: Fn(&UsageCollectionState),
     {
+        // Keep one writer through recovery, persistence and tray publication.
+        // Readers only take the runtime lock and never wait on disk I/O.
+        let _flight = self.refresh_lock.lock().unwrap_or_else(|p| p.into_inner());
         let mut requested_trigger = trigger;
         // A date/time-zone change during collection gets one immediate bounded
         // recovery pass. This covers midnight and sleep resume without polling.
@@ -264,16 +287,9 @@ impl CollectionCoordinator {
                     .lock()
                     .unwrap_or_else(|poisoned| poisoned.into_inner());
 
-                while runtime.refreshing {
-                    runtime = self
-                        .completed
-                        .wait(runtime)
-                        .unwrap_or_else(|poisoned| poisoned.into_inner());
-                }
-
                 let reading = self.clock.read();
-                let scope = UsageScope::from_reading(&reading);
-                if cached_state_is_fresh(&runtime, &reading, &scope) {
+                let scope = UsageScope::from_reading(&reading, WINDOW_DAYS);
+                if pass == 0 && cached_state_is_fresh(&runtime, &reading, &scope) {
                     return state_from_runtime(&runtime, &reading);
                 }
 
@@ -296,7 +312,11 @@ impl CollectionCoordinator {
 
             let result = self.collector.collect(&scope);
             let finished = self.clock.read();
-            let finished_scope = UsageScope::from_reading(&finished);
+            let finished_scope = UsageScope::from_reading(&finished, WINDOW_DAYS);
+            if pass == 0 && scope != finished_scope {
+                requested_trigger = RefreshTrigger::Recovery;
+                continue;
+            }
             let mut persisted: Option<UsageSnapshot> = None;
             let final_state = {
                 let mut runtime = self
@@ -318,9 +338,12 @@ impl CollectionCoordinator {
                             runtime.snapshot.as_ref(),
                             &candidate,
                             &finished_scope,
+                            finished.now_utc,
                         ) {
                             runtime.snapshot = Some(candidate.clone());
                             persisted = Some(candidate);
+                        } else {
+                            failure = Some(RefreshFailureKind::Failed);
                         }
                     }
                     Ok(_) => failure = Some(RefreshFailureKind::Failed),
@@ -338,9 +361,7 @@ impl CollectionCoordinator {
                         attempt.failure = failure;
                     }
                 }
-                let state = state_from_runtime(&runtime, &finished);
-                self.completed.notify_all();
-                state
+                state_from_runtime(&runtime, &finished)
             };
             // Persist outside the state lock (T06): a slow disk never blocks
             // readers, and a storage failure cannot touch the in-memory
@@ -351,10 +372,6 @@ impl CollectionCoordinator {
             }
             on_change(&final_state);
 
-            if pass == 0 && scope != finished_scope {
-                requested_trigger = RefreshTrigger::Recovery;
-                continue;
-            }
             return final_state;
         }
         unreachable!("bounded refresh loop always returns")
@@ -373,7 +390,7 @@ impl CollectionCoordinator {
     ) -> Self {
         Self {
             runtime: Mutex::new(RuntimeState::default()),
-            completed: Condvar::new(),
+            refresh_lock: Mutex::new(()),
             clock,
             collector,
             store,
@@ -404,20 +421,23 @@ fn should_replace_snapshot(
     current: Option<&UsageSnapshot>,
     candidate: &UsageSnapshot,
     current_scope: &UsageScope,
+    now: DateTime<Utc>,
 ) -> bool {
-    let Some(existing) = current else {
+    // Local dates can go backwards on a westward zone change. Only compare
+    // collection times within a scope, allowing recovery from a future cache.
+    if candidate.scope != *current_scope {
+        return false;
+    }
+    let Ok(incoming) = DateTime::parse_from_rfc3339(&candidate.summary.collected_at) else {
+        return false;
+    };
+    let Some(previous) = current
+        .filter(|s| s.scope == *current_scope)
+        .and_then(|s| DateTime::parse_from_rfc3339(&s.summary.collected_at).ok())
+    else {
         return true;
     };
-    if candidate.scope.end_date < existing.scope.end_date {
-        return false;
-    }
-    if existing.scope == *current_scope && candidate.scope != *current_scope {
-        return false;
-    }
-    if existing.scope.time_zone == candidate.scope.time_zone {
-        return candidate.scope.end_date >= existing.scope.end_date;
-    }
-    true
+    previous > now || incoming >= previous
 }
 
 fn state_from_runtime(runtime: &RuntimeState, reading: &ClockReading) -> UsageCollectionState {
@@ -472,20 +492,11 @@ fn timestamp(value: DateTime<Utc>) -> String {
     value.to_rfc3339_opts(SecondsFormat::Nanos, true)
 }
 
-pub(crate) fn system_time_zone() -> String {
-    match jiff::tz::TimeZone::try_system() {
-        Ok(tz) => tz
-            .iana_name()
-            .map(str::to_string)
-            .unwrap_or_else(|| "system".to_string()),
-        Err(_) => "system".to_string(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::collections::VecDeque;
     use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Condvar;
 
     use super::*;
     use crate::usage::{CoverageInfo, DailyUsage, TokenBreakdown};
@@ -764,20 +775,23 @@ mod tests {
             started = collector.started.1.wait(started).unwrap();
         }
         drop(started);
-        let second_coordinator = coordinator.clone();
-        let second =
-            std::thread::spawn(move || second_coordinator.refresh(RefreshTrigger::Focus, |_| {}));
+        let others = [
+            RefreshTrigger::Focus,
+            RefreshTrigger::Tray,
+            RefreshTrigger::Periodic,
+        ]
+        .map(|trigger| {
+            let coordinator = coordinator.clone();
+            std::thread::spawn(move || coordinator.refresh(trigger, |_| {}))
+        });
         *collector.released.0.lock().unwrap() = true;
         collector.released.1.notify_all();
 
         let first = first.join().unwrap();
-        let second = second.join().unwrap();
+        for other in others {
+            assert_eq!(other.join().unwrap(), first);
+        }
         assert_eq!(collector.calls.load(Ordering::SeqCst), 1);
-        assert_eq!(first.revision, second.revision);
-        assert_eq!(
-            first.last_attempt.unwrap().id,
-            second.last_attempt.unwrap().id
-        );
     }
 
     #[test]
@@ -851,7 +865,205 @@ mod tests {
             Some(&current),
             &candidate,
             &current.scope,
+            "2026-09-07T01:00:01Z".parse().unwrap(),
         ));
+        let late = UsageSnapshot {
+            scope: current.scope.clone(),
+            summary: summary("2026-09-07", "2026-09-07T00:59:59Z", 9),
+        };
+        assert!(!should_replace_snapshot(
+            Some(&current),
+            &late,
+            &current.scope,
+            "2026-09-07T01:00:01Z".parse().unwrap(),
+        ));
+    }
+
+    #[test]
+    fn unnamed_zone_keeps_the_system_fallback_and_uses_its_actual_day() {
+        let now = "2026-09-06T16:30:00Z".parse().unwrap();
+        let unnamed = ClockReading::at(now, TimeZone::fixed(jiff::tz::offset(8)));
+        let unknown = ClockReading::at(now, TimeZone::unknown());
+        assert_eq!(unnamed.now_utc, unknown.now_utc);
+        assert_eq!(unnamed.time_zone, "system");
+        assert_eq!(unknown.time_zone, "system");
+        assert_eq!(unnamed.local_date.to_string(), "2026-09-07");
+        assert_eq!(unknown.local_date.to_string(), "2026-09-06");
+    }
+
+    fn isolated_dir(tag: &str) -> std::path::PathBuf {
+        let nonce = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("cam-{tag}-{nonce}"));
+        std::fs::create_dir(&root).unwrap();
+        root
+    }
+
+    #[test]
+    fn local_midnight_buckets_match_for_seven_and_thirty_day_scopes() {
+        use crate::collector::{
+            ccusage::AgentCollector, AgentKind, CollectRequest, CollectWindow, Collector,
+            DataSource, TimeZoneSpec,
+        };
+        let root = isolated_dir("midnight");
+        let project = root.join("projects/test");
+        std::fs::create_dir_all(&project).unwrap();
+        std::fs::write(project.join("session.jsonl"), concat!(
+            r#"{"timestamp":"2026-09-06T15:59:59Z","requestId":"a","message":{"id":"a","model":"claude-sonnet-4-20250514","usage":{"input_tokens":100,"output_tokens":10}}}"#,
+            "\n",
+            r#"{"timestamp":"2026-09-06T16:00:00Z","requestId":"b","message":{"id":"b","model":"claude-sonnet-4-20250514","usage":{"input_tokens":200,"output_tokens":20}}}"#,
+        )).unwrap();
+        for zone in ["America/Los_Angeles", "Asia/Shanghai"] {
+            let reading = ClockReading::at(
+                "2026-09-06T16:30:00Z".parse().unwrap(),
+                TimeZone::get(zone).unwrap(),
+            );
+            let [week, month] = [7, 30].map(|days| {
+                let scope = UsageScope::from_reading(&reading, days);
+                let window = CollectWindow::new(
+                    scope.start_date.parse().unwrap(),
+                    scope.end_date.parse().unwrap(),
+                )
+                .unwrap();
+                assert_eq!(
+                    (window.end_inclusive - window.start_inclusive).num_days() + 1,
+                    i64::from(days)
+                );
+                let request = CollectRequest::new(AgentKind::Claude)
+                    .with_source(DataSource::Paths(vec![root.clone()]))
+                    .with_window(window)
+                    .with_timezone(TimeZoneSpec(scope.time_zone));
+                let result = AgentCollector::new(AgentKind::Claude)
+                    .collect(&request)
+                    .unwrap();
+                assert!(result.diagnostics.is_empty());
+                result.records
+            });
+            assert_eq!(week, month);
+            let totals = week
+                .iter()
+                .map(|r| (r.date.to_string(), r.total_tokens))
+                .collect::<Vec<_>>();
+            if zone == "Asia/Shanghai" {
+                assert_eq!(
+                    totals,
+                    [("2026-09-06".into(), 110), ("2026-09-07".into(), 220)]
+                );
+            } else {
+                assert_eq!(totals, [("2026-09-06".into(), 330)]);
+            }
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn zone_changes_bypass_short_cache_even_when_the_date_moves_backwards_or_stays_put() {
+        let samples = [
+            (
+                "2026-09-06T16:30:00Z",
+                "Asia/Shanghai",
+                "2026-09-01",
+                "2026-09-07",
+            ),
+            (
+                "2026-09-06T16:30:01Z",
+                "America/Los_Angeles",
+                "2026-08-31",
+                "2026-09-06",
+            ),
+            ("2026-09-06T16:30:02Z", "UTC", "2026-08-31", "2026-09-06"),
+            (
+                "2026-09-06T16:30:03Z",
+                "Asia/Shanghai",
+                "2026-09-01",
+                "2026-09-07",
+            ),
+        ];
+        let clock = Arc::new(FakeClock::new(samples[0].0, samples[0].3, samples[0].1));
+        let store = Arc::new(MemoryStore::with(None));
+        let collector = Arc::new(FakeCollector::new(
+            samples
+                .iter()
+                .enumerate()
+                .map(|(i, (now, _, _, end))| Ok(summary(end, now, i as u64 + 1)))
+                .collect(),
+        ));
+        let coordinator =
+            CollectionCoordinator::with_parts(clock.clone(), collector, store.clone());
+        for (i, (now, zone, start, end)) in samples.into_iter().enumerate() {
+            clock.set(now, end, zone);
+            let published = Mutex::new(None);
+            let state = coordinator.refresh(RefreshTrigger::Manual, |state| {
+                *published.lock().unwrap() = Some(state.clone());
+            });
+            assert_eq!(published.into_inner().unwrap().as_ref(), Some(&state));
+            let attempt = state.last_attempt.unwrap();
+            let snapshot = state.snapshot.unwrap();
+            assert_eq!(attempt.outcome, RefreshOutcome::Succeeded);
+            assert_eq!(attempt.scope, snapshot.scope);
+            assert_eq!(snapshot.scope.start_date, start);
+            assert_eq!(snapshot.scope.end_date, end);
+            assert_eq!(snapshot.scope.time_zone, zone);
+            assert_eq!(snapshot.summary.today.total_tokens, i as u64 + 1);
+            assert_eq!(snapshot.summary.collected_at, now);
+            assert_eq!(state.freshness.status, FreshnessStatus::Fresh);
+            assert_eq!(state.freshness.reason, FreshnessReason::Current);
+            assert_eq!(store.load(), Some(snapshot));
+        }
+    }
+
+    #[test]
+    fn zone_change_mid_refresh_recovers_once_and_never_persists_superseded_data() {
+        for (failed, change_again) in [(false, false), (true, false), (false, true)] {
+            let clock = Arc::new(FakeClock::new(
+                "2026-09-06T16:30:00Z",
+                "2026-09-07",
+                "Asia/Shanghai",
+            ));
+            let previous = summary_scope("2026-09-07", "2026-09-06T16:29:00Z");
+            let store = Arc::new(MemoryStore::with(Some(previous.clone())));
+            let collector = Arc::new(FakeCollector::new(vec![
+                Ok(summary("2026-09-07", "2026-09-06T16:30:01Z", 10)),
+                if failed {
+                    Err(AppError::filesystem("unavailable".into()))
+                } else {
+                    Ok(summary("2026-09-06", "2026-09-06T16:30:02Z", 20))
+                },
+            ]));
+            let coordinator =
+                CollectionCoordinator::with_parts(clock.clone(), collector.clone(), store.clone());
+            coordinator.restore_from_store();
+            let state = coordinator.refresh(RefreshTrigger::Periodic, |state| {
+                if state.refreshing {
+                    if change_again
+                        && state.last_attempt.as_ref().unwrap().trigger == RefreshTrigger::Recovery
+                    {
+                        clock.set("2026-09-06T16:30:02Z", "2026-09-06", "UTC");
+                    } else {
+                        clock.set("2026-09-06T16:30:02Z", "2026-09-06", "America/Los_Angeles");
+                    }
+                }
+            });
+            assert_eq!(collector.calls.load(Ordering::SeqCst), 2);
+            let attempt = state.last_attempt.unwrap();
+            assert_eq!(attempt.trigger, RefreshTrigger::Recovery);
+            assert_eq!(state.snapshot, store.load());
+            if failed || change_again {
+                assert_eq!(attempt.outcome, RefreshOutcome::Failed);
+                assert_eq!(state.freshness.reason, FreshnessReason::TimeZoneChanged);
+                assert_eq!(state.snapshot, Some(previous));
+                assert_eq!(store.save_calls.load(Ordering::SeqCst), 0);
+            } else {
+                let snapshot = state.snapshot.unwrap();
+                assert_eq!(attempt.outcome, RefreshOutcome::Succeeded);
+                assert_eq!(snapshot.scope, attempt.scope);
+                assert_eq!(snapshot.summary.today.total_tokens, 20);
+                assert_eq!(state.freshness.reason, FreshnessReason::Current);
+                assert_eq!(store.save_calls.load(Ordering::SeqCst), 1);
+            }
+        }
     }
 
     // --- T06: cross-restart last-success cache -------------------------------
@@ -887,6 +1099,70 @@ mod tests {
                 .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(snapshot.clone());
             Ok(())
         }
+    }
+
+    #[test]
+    fn file_restore_across_zones_survives_failure_then_replaces_the_later_local_date() {
+        let root = isolated_dir("zone-restore");
+        let store = Arc::new(crate::usage::FileSnapshotStore::new(&root));
+        let previous = summary_scope("2026-09-07", "2026-09-06T16:29:59Z");
+        store.save(&previous).unwrap();
+        let clock = Arc::new(FakeClock::new(
+            "2026-09-06T16:30:00Z",
+            "2026-09-06",
+            "America/Los_Angeles",
+        ));
+        let collector = Arc::new(FakeCollector::new(vec![
+            Err(AppError::filesystem("offline".into())),
+            Ok(summary("2026-09-06", "2026-09-06T16:30:03Z", 77)),
+        ]));
+        let start = || {
+            let coordinator =
+                CollectionCoordinator::with_parts(clock.clone(), collector.clone(), store.clone());
+            coordinator.restore_from_store();
+            coordinator
+        };
+        let coordinator = start();
+        assert_eq!(
+            coordinator.current_state().freshness.reason,
+            FreshnessReason::TimeZoneChanged
+        );
+        let failed = coordinator.refresh(RefreshTrigger::Startup, |_| {});
+        assert_eq!(failed.last_attempt.unwrap().outcome, RefreshOutcome::Failed);
+        assert_eq!(store.load(), Some(previous));
+        clock.set("2026-09-06T16:30:03Z", "2026-09-06", "America/Los_Angeles");
+        let success = coordinator.refresh(RefreshTrigger::Manual, |_| {});
+        let restored = start().current_state();
+        assert_eq!(restored.snapshot, success.snapshot);
+        assert_eq!(restored.freshness.reason, FreshnessReason::Current);
+        let snapshot = restored.snapshot.unwrap();
+        assert_eq!(snapshot.scope.end_date, "2026-09-06");
+        assert_eq!(snapshot.summary.collected_at, "2026-09-06T16:30:03Z");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_future_cache_does_not_block_a_valid_same_scope_refresh() {
+        let future = summary_scope("2026-09-06", "2026-09-06T04:00:30Z");
+        let store = Arc::new(MemoryStore::with(Some(future.clone())));
+        let clock = Arc::new(FakeClock::new(
+            "2026-09-06T04:00:00Z",
+            "2026-09-06",
+            "Asia/Shanghai",
+        ));
+        let collector = Arc::new(FakeCollector::new(vec![Ok(summary(
+            "2026-09-06",
+            "2026-09-06T04:00:00Z",
+            7,
+        ))]));
+        let coordinator = CollectionCoordinator::with_parts(clock, collector, store.clone());
+        coordinator.restore_from_store();
+        let restored = coordinator.current_state();
+        assert_eq!(restored.freshness.reason, FreshnessReason::ClockSkew);
+        assert_eq!(restored.snapshot, Some(future));
+        let state = coordinator.refresh(RefreshTrigger::Startup, |_| {});
+        assert_eq!(state.freshness.reason, FreshnessReason::Current);
+        assert_eq!(store.load().unwrap().summary.today.total_tokens, 7);
     }
 
     #[test]
@@ -1028,7 +1304,8 @@ mod tests {
     fn summary_scope(end_date: &str, collected_at: &str) -> UsageSnapshot {
         let mut snap = UsageSnapshot {
             scope: UsageScope {
-                start_date: end_date.to_string(),
+                start_date: (end_date.parse::<NaiveDate>().unwrap() - chrono::Duration::days(6))
+                    .to_string(),
                 end_date: end_date.to_string(),
                 time_zone: "Asia/Shanghai".to_string(),
             },

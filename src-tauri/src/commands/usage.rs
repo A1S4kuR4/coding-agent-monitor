@@ -42,12 +42,7 @@ pub async fn get_usage_history(days: u8) -> Result<crate::usage::HistoryUsage, &
         return Err("invalidRange");
     }
     tauri::async_runtime::spawn_blocking(move || {
-        let today = chrono::Local::now().date_naive();
-        let scope = crate::usage::UsageScope {
-            start_date: (today - chrono::Duration::days(i64::from(days) - 1)).to_string(),
-            end_date: today.to_string(),
-            time_zone: crate::usage::state::system_time_zone(),
-        };
+        let scope = crate::usage::UsageScope::current(days);
         crate::collector::worker_runner::collect_history_for_scope(&scope).map_err(|_| "failed")
     })
     .await
