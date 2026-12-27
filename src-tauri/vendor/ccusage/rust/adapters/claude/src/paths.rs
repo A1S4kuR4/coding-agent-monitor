@@ -6,7 +6,7 @@ use std::{
 use memchr::memmem;
 
 use crate::{Result, cli_error, fast::FxHashSet, home, path_utils::expand_home_path};
-use crate::{TimestampMs, parse_ts_timestamp};
+use crate::{TimestampMs, parse_claude_timestamp};
 use crate::load_context::{raise_failure, LoadFailure, LoadFailureKind};
 use ccusage_adapter_common::collect_usage_files;
 
@@ -104,7 +104,7 @@ fn timestamp_from_line_bytes(line: &[u8]) -> Option<TimestampMs> {
     let start = memmem::find(line, marker)? + marker.len();
     let end = memchr::memchr(b'"', &line[start..])? + start;
     let timestamp = std::str::from_utf8(&line[start..end]).ok()?;
-    parse_ts_timestamp(timestamp)
+    parse_claude_timestamp(timestamp)
 }
 
 pub fn extract_project(path: &Path) -> String {

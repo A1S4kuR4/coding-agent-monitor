@@ -15,7 +15,7 @@ use crate::{
     UsageSummary, calculate_cost_for_usage,
     cli::{CostMode, SharedArgs},
     fast::{FxHashMap, SmallIndexVec, byte_lines, suffix_string},
-    format_date_tz, log_level, missing_pricing_model_for_usage, parse_ts_timestamp, parse_tz,
+    format_date_tz, log_level, missing_pricing_model_for_usage, parse_claude_timestamp, parse_tz,
 };
 
 use super::{
@@ -280,7 +280,7 @@ fn read_daily_usage_file(
             continue;
         };
         let data = data.into_entry();
-        let Some(timestamp) = parse_ts_timestamp(&data.timestamp) else {
+        let Some(timestamp) = parse_claude_timestamp(&data.timestamp) else {
             // Downstream (Coding Agent Monitor) 0002 patch: surface the skip.
             ccusage_core::load_context::record(ccusage_core::load_context::LoadDiag {
                 agent: "claude",
@@ -618,6 +618,30 @@ mod tests {
             Some("msg-sidechain-answer")
         );
         assert_eq!(deduped[1].usage.cache_read_input_tokens, 700);
+    }
+
+    #[test]
+    fn claude_timestamp_buckets_direct_and_nested_entries_at_midnight_without_rounding() {
+        let fixture = ccusage_test_support::fs_fixture!({
+            "projects/project-a/chat.jsonl": [
+                r#"{"timestamp":"2026-12-27T08:00:00.000001+08:00","message":{"id":"a","usage":{"input_tokens":1,"output_tokens":2}}}"#,
+                r#"{"data":{"message":{"timestamp":"2026-12-27T07:59:59.999999999+08:00","message":{"id":"b","usage":{"input_tokens":3,"output_tokens":4}}}}}"#,
+            ]
+            .join("\n"),
+        });
+        let loaded = super::read_daily_usage_file(
+            &fixture.path("projects/project-a/chat.jsonl"),
+            Some(&jiff::tz::TimeZone::UTC),
+            crate::cli::CostMode::Display,
+            None,
+        );
+        assert_eq!(loaded.entries.len(), 2);
+        assert_eq!(loaded.entries[0].date, "2026-12-27");
+        assert_eq!(loaded.entries[1].date, "2026-12-26");
+        assert_eq!(
+            loaded.timestamp,
+            crate::parse_ts_timestamp("2026-12-26T23:59:59.999Z")
+        );
     }
 
     #[test]

@@ -184,6 +184,16 @@ function main() {
 		manifest.has("patches/0005-claude-jsonl-whitespace.patch") &&
 			["daily", "lib"].every((name) => claude(name).includes("has_usage_object(line, &usage_key)")),
 	);
+	check(
+		"Codex JSONL whitespace patch and loader regressions present",
+		manifest.has("patches/0006-codex-jsonl-whitespace.patch") &&
+			tracked.get("rust/adapters/codex/src/loader.rs")?.includes("codex_whitespace_preserves_session_usage"),
+	);
+	check(
+		"Claude precision patch covers full, daily and line readers",
+		manifest.has("patches/0007-claude-timestamp-precision.patch") &&
+			["daily", "lib", "paths"].every((name) => claude(name).includes("parse_claude_timestamp(")),
+	);
 	const coreLib = tracked.get("rust/crates/ccusage-core/src/lib.rs")?.toString("utf8") ?? "";
 	check(
 		"antigravity registered in BUILT_IN_AGENT_NAMES",

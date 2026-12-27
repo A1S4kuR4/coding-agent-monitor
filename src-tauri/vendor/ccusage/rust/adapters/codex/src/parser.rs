@@ -19,21 +19,8 @@ use super::types::{
     CodexSessionLogEntry, CodexTimestamp,
 };
 
-static EVENT_MSG_TYPE_FINDER: LazyLock<Finder<'static>> =
-    LazyLock::new(|| Finder::new(br#""type":"event_msg""#));
-static TURN_CONTEXT_TYPE_FINDER: LazyLock<Finder<'static>> =
-    LazyLock::new(|| Finder::new(br#""type":"turn_context""#));
-static TOKEN_COUNT_TYPE_FINDER: LazyLock<Finder<'static>> =
-    LazyLock::new(|| Finder::new(br#""type":"token_count""#));
-static THREAD_SETTINGS_APPLIED_TYPE_FINDER: LazyLock<Finder<'static>> =
-    LazyLock::new(|| Finder::new(br#""type":"thread_settings_applied""#));
-static THREAD_SETTINGS_APPLIED_FINDER: LazyLock<Finder<'static>> =
-    LazyLock::new(|| Finder::new(b"thread_settings_applied"));
-static COMPACT_TYPE_FIELD_FINDER: LazyLock<Finder<'static>> =
-    LazyLock::new(|| Finder::new(br#""type":"#));
 static TYPE_KEY_FINDER: LazyLock<Finder<'static>> = LazyLock::new(|| Finder::new(br#""type""#));
-static USAGE_FIELD_FINDER: LazyLock<Finder<'static>> =
-    LazyLock::new(|| Finder::new(br#""usage":"#));
+static USAGE_FIELD_FINDER: LazyLock<Finder<'static>> = LazyLock::new(|| Finder::new(br#""usage""#));
 static INPUT_TOKENS_FIELD_FINDER: LazyLock<Finder<'static>> =
     LazyLock::new(|| Finder::new(br#""input_tokens":"#));
 static PROMPT_TOKENS_FIELD_FINDER: LazyLock<Finder<'static>> =
@@ -468,33 +455,20 @@ fn codex_service_tier(value: &str) -> Option<CodexServiceTier> {
 }
 
 fn codex_line_usage_kind(line: &[u8]) -> Option<CodexLineKind> {
-    let has_event_msg = EVENT_MSG_TYPE_FINDER.find(line).is_some();
-    let has_token_count = has_event_msg && TOKEN_COUNT_TYPE_FINDER.find(line).is_some();
-    let has_thread_settings_applied =
-        has_event_msg && THREAD_SETTINGS_APPLIED_TYPE_FINDER.find(line).is_some();
-    if TURN_CONTEXT_TYPE_FINDER.find(line).is_some()
-        || has_token_count
-        || has_thread_settings_applied
-    {
-        return Some(CodexLineKind::Session);
-    }
-    let has_compact_type = COMPACT_TYPE_FIELD_FINDER.find(line).is_some();
-    let has_nested_token_count = !has_event_msg
-        && has_compact_type
-        && line.len() < 64 * 1024
-        && TOKEN_COUNT_TYPE_FINDER.find(line).is_some();
-    let has_nested_thread_settings_applied = !has_event_msg
-        && has_compact_type
-        && line.len() < 64 * 1024
-        && THREAD_SETTINGS_APPLIED_FINDER.find(line).is_some();
-    if has_event_msg
-        || has_nested_token_count
-        || has_nested_thread_settings_applied
-        || !has_compact_type
-    {
-        let (has_turn_context, has_event_msg, has_token_count, has_thread_settings_applied) =
-            codex_line_type_flags(line);
-        if has_turn_context || (has_event_msg && (has_token_count || has_thread_settings_applied)) {
+    // Different type fields can have different spacing, even in one large line.
+    // Scan the keys once, then let the typed decoder verify their nesting.
+    let mut has_event_msg = false;
+    let mut has_event_payload = false;
+    for key_start in TYPE_KEY_FINDER.find_iter(line) {
+        let colon = skip_json_whitespace(line, key_start + br#""type""#.len());
+        if line.get(colon) != Some(&b':') {
+            continue;
+        }
+        let value = &line[skip_json_whitespace(line, colon + 1)..];
+        has_event_msg |= value.starts_with(br#""event_msg""#);
+        has_event_payload |= value.starts_with(br#""token_count""#)
+            || value.starts_with(br#""thread_settings_applied""#);
+        if value.starts_with(br#""turn_context""#) || (has_event_msg && has_event_payload) {
             return Some(CodexLineKind::Session);
         }
     }
@@ -505,54 +479,6 @@ fn codex_line_usage_kind(line: &[u8]) -> Option<CodexLineKind> {
         return Some(CodexLineKind::Headless);
     }
     None
-}
-
-fn codex_line_type_flags(line: &[u8]) -> (bool, bool, bool, bool) {
-    let mut start = 0;
-    let mut has_turn_context = false;
-    let mut has_event_msg = false;
-    let mut has_token_count = false;
-    let mut has_thread_settings_applied = false;
-    while let Some(index) = TYPE_KEY_FINDER.find(&line[start..]) {
-        let key_start = start + index;
-        let mut cursor = skip_json_whitespace(line, key_start + br#""type""#.len());
-        if line.get(cursor) != Some(&b':') {
-            start = key_start + br#""type""#.len();
-            continue;
-        }
-        cursor = skip_json_whitespace(line, cursor + 1);
-        if line.get(cursor) != Some(&b'"') {
-            start = cursor.saturating_add(1);
-            continue;
-        }
-        cursor += 1;
-        has_turn_context |= json_string_value_matches(line, cursor, b"turn_context");
-        has_event_msg |= json_string_value_matches(line, cursor, b"event_msg");
-        has_token_count |= json_string_value_matches(line, cursor, b"token_count");
-        has_thread_settings_applied |=
-            json_string_value_matches(line, cursor, b"thread_settings_applied");
-        if has_turn_context || (has_event_msg && (has_token_count || has_thread_settings_applied)) {
-            return (
-                has_turn_context,
-                has_event_msg,
-                has_token_count,
-                has_thread_settings_applied,
-            );
-        }
-        start = cursor.saturating_add(1);
-    }
-    (
-        has_turn_context,
-        has_event_msg,
-        has_token_count,
-        has_thread_settings_applied,
-    )
-}
-
-fn json_string_value_matches(line: &[u8], start: usize, value: &[u8]) -> bool {
-    line.get(start..start + value.len())
-        .is_some_and(|candidate| candidate == value)
-        && line.get(start + value.len()) == Some(&b'"')
 }
 
 fn skip_json_whitespace(line: &[u8], mut index: usize) -> usize {

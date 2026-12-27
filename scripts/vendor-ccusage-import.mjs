@@ -21,7 +21,7 @@
 //      refresh's fixed-rate test expectation;
 //   5. fetch pinned pricing refreshes and merge them over the v20.0.20
 //      snapshots, retaining keys removed upstream for historical records,
-//      then apply the price supplement (0004) and Claude JSONL fix (0005);
+//      then apply the price supplement (0004) and input fixes (0005–0007);
 //   6. copy the committed PATCHES.md (never regenerated here) and write
 //      UPSTREAM.toml / pricing-manifest.json / MANIFEST.sha256;
 //   7. byte-compare every staged file against the committed vendor blobs —
@@ -120,7 +120,11 @@ function mergePricingSnapshot(previous, current, indentation) {
 // patch; 0003 updates one price-sensitive test for the separately pinned data.
 const CAM_PATCHES = ["0002-cam-downstream-v20.0.20.patch", "0003-pricing-refresh-test.patch"];
 const PRICING_PATCH = "0004-astra-gemini-pricing.patch";
-const CLAUDE_PATCH = "0005-claude-jsonl-whitespace.patch";
+const INPUT_PATCHES = [
+	"0005-claude-jsonl-whitespace.patch",
+	"0006-codex-jsonl-whitespace.patch",
+	"0007-claude-timestamp-precision.patch",
+];
 const REFERENCE_PATCHES = ["0001-antigravity-c58c1b3.patch"];
 
 // v20.0.20 archive digests observed during the 2026-08-29 import. GitHub
@@ -413,7 +417,7 @@ function main() {
 	// Apply the additive rate patch after both merges. Its context and the
 	// final table digests are checked independently of the upstream pins.
 	applyPatch(PRICING_PATCH);
-	applyPatch(CLAUDE_PATCH);
+	for (const patchFile of INPUT_PATCHES) applyPatch(patchFile);
 	fs.rmSync(path.join(staging, ".git"), { recursive: true, force: true });
 	const litellmBuffer = fs.readFileSync(path.join(staging, "pricing", "litellm-pricing.json"));
 

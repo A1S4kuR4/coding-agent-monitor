@@ -302,3 +302,29 @@ On an upstream refresh, remove this patch only after both file readers,
 the `claude_accuracy` integration suite, Desktop discovery and the mixed
 format long-log benchmark pass without it. Keep the bad-row diagnostic,
 duplicate and sidechain assertions.
+
+## 0006 — Codex JSONL whitespace
+
+Apply `0006-codex-jsonl-whitespace.patch` after 0005. The old prefilter
+mistook a colon followed by whitespace for compact JSON and could skip a
+whole event without a diagnostic. Inspect quoted type fields in a single
+pass, allowing JSON whitespace on either side of the colon. Match the
+headless usage key independently of the separator. The decoder still
+validates nesting and event kind before counting. Keep the tests for mixed
+large lines, context, service tier, replay and headless output on refresh.
+
+## 0007 — Claude fractional seconds
+
+Apply `0007-claude-timestamp-precision.patch` after 0006. The shared core
+accepts whole seconds or milliseconds. In the Claude adapter only, handle
+one through nine ASCII fractional digits. Pad short fractions on the right
+and truncate sub-millisecond digits to preserve the date at midnight.
+Reuse the core parser for calendar, clock and offset checks. The full,
+daily and line readers use the same precision policy. Claude Desktop
+shares the adapter. Other agents and both price snapshots are unchanged.
+
+Before removing either patch, run the adapter tests and the product
+`input_precision`, `claude_accuracy` and worker suites against the new
+baseline. Verify both date ranges, overlapping days, invalid records,
+estimated costs and duplicate handling. Rebuild with `--check-staged`
+and rerun `pnpm vendor:verify`.

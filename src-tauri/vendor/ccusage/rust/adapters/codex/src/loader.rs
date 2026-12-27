@@ -744,6 +744,86 @@ mod tests {
     }
 
     #[test]
+    fn codex_whitespace_preserves_session_usage() {
+        let compact = r#"{"timestamp":"2026-12-27T07:51:23.000Z","type":"event_msg","payload":{"type":"token_count","info":{"model":"gpt-5.2","last_token_usage":{"input_tokens":500,"cached_input_tokens":0,"output_tokens":20,"reasoning_output_tokens":0,"total_tokens":520}}}}"#;
+        for separator in [":", ": ", ":\t", " : ", "\t:\t"] {
+            for comma in [",", ", "] {
+                let line = compact
+                    .replace("\":", &format!("\"{separator}"))
+                    .replace(',', comma);
+                let fixture = fs_fixture!({ "session.jsonl": line });
+                let events = load_codex_events_from_directory(fixture.root(), true).unwrap();
+                assert_eq!(events.len(), 1, "{separator:?} and {comma:?}");
+                let event = &events[0];
+                assert_eq!(event.timestamp, "2026-12-27T07:51:23.000Z");
+                assert_eq!(event.model.as_deref(), Some("gpt-5.2"));
+                assert_eq!(event.input_tokens, 500);
+                assert_eq!(event.output_tokens, 20);
+                assert_eq!(event.total_tokens, 520);
+            }
+        }
+    }
+
+    #[test]
+    fn codex_whitespace_preserves_context_and_reordered_large_payloads() {
+        let large = r#"{"payload":{"info":{"last_token_usage":{"input_tokens":50,"total_tokens":50}},"type":"token_count"},"padding":"PAD","timestamp":"2026-07-10T08:02:00Z","type": "event_msg"}"#
+            .replace("PAD", &"x".repeat(64 * 1024));
+        let fixture = fs_fixture!({
+            "session.jsonl": [
+                r#"{"payload":{"model":"gpt-5.2"},"type": "turn_context"}"#,
+                r#"{"type": "event_msg","timestamp":"2026-07-10T08:01:00Z","payload":{"type": "thread_settings_applied","thread_settings":{"service_tier":"fast"}}}"#,
+                &large,
+                r#"{"type": "event_msg","timestamp":"2026-07-10T08:03:00Z","payload":{"type": "message","nested":{"type":"token_count"},"info":{"last_token_usage":{"input_tokens":900}}}}"#,
+            ]
+            .join("\r\n"),
+        });
+        let events = load_codex_events_from_directory(fixture.root(), true).unwrap();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].input_tokens, 50);
+        assert_eq!(events[0].model.as_deref(), Some("gpt-5.2"));
+        assert!(!events[0].is_fallback_model);
+        assert_eq!(events[0].service_tier, Some(crate::CodexServiceTier::Fast));
+    }
+
+    #[test]
+    fn codex_whitespace_preserves_replay_and_duplicate_filtering() {
+        let spaced = |time, input| replay_token_count(time, input).replace("\":", "\": ");
+        let fixture = fs_fixture!({
+            "01-parent.jsonl": [
+                replay_metadata("2026-07-10T08:00:00Z", "parent", None),
+                spaced("2026-07-10T08:01:00Z", 100),
+            ]
+            .join("\r\n"),
+            "02-child.jsonl": [
+                replay_metadata("2026-07-10T08:02:00Z", "child", Some("parent")),
+                replay_token_count("2026-07-10T08:02:00Z", 100),
+                spaced("2026-07-10T08:03:00Z", 50),
+                replay_token_count("2026-07-10T08:03:00Z", 50),
+            ]
+            .join("\r\n"),
+        });
+
+        assert_eq!(
+            replay_input_tokens_by_session(fixture.root()),
+            [("01-parent".to_string(), 100), ("02-child".to_string(), 50)]
+        );
+    }
+
+    #[test]
+    fn codex_whitespace_preserves_headless_usage_and_ignores_partial_tail() {
+        let fixture = fs_fixture!({
+            "run.jsonl": [
+                r#"{"type" : "turn.completed","timestamp":"2026-07-10T08:01:00Z","response":{"usage" : {"input_tokens" : 50,"total_tokens" : 50}}}"#,
+                r#"{"type":"#,
+            ]
+            .join("\r\n"),
+        });
+        let events = load_codex_events_from_directory(fixture.root(), true).unwrap();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].input_tokens, 50);
+    }
+
+    #[test]
     fn loads_session_usage_with_spaced_type_fields() {
         let fixture = fs_fixture!({
             "session.jsonl": [
