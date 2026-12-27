@@ -164,14 +164,7 @@ fn merge_model_breakdowns(
             });
             i
         });
-        let b = &mut breakdowns[index];
-        b.input_tokens += item.input_tokens;
-        b.output_tokens += item.output_tokens;
-        b.cache_creation_tokens += item.cache_creation_tokens;
-        b.cache_read_tokens += item.cache_read_tokens;
-        b.extra_total_tokens += item.extra_total_tokens;
-        b.cost += item.cost;
-        b.missing_pricing |= item.missing_pricing;
+        breakdowns[index].add_breakdown(&item);
     }
     breakdowns.sort_by(|a, b| b.cost.total_cmp(&a.cost));
     breakdowns
@@ -190,14 +183,7 @@ fn aggregate_model_breakdowns(rows: &[AllRow]) -> Vec<ModelBreakdown> {
                 });
                 i
             });
-            let b = &mut breakdowns[index];
-            b.input_tokens += item.input_tokens;
-            b.output_tokens += item.output_tokens;
-            b.cache_creation_tokens += item.cache_creation_tokens;
-            b.cache_read_tokens += item.cache_read_tokens;
-            b.extra_total_tokens += item.extra_total_tokens;
-            b.cost += item.cost;
-            b.missing_pricing |= item.missing_pricing;
+            breakdowns[index].add_breakdown(item);
         }
     }
     breakdowns

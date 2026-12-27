@@ -760,6 +760,7 @@ mod tests {
                     extra_total_tokens: 0,
                     cost: 0.3,
                     missing_pricing: false,
+                    has_priced_usage: false,
                 },
                 ModelBreakdown {
                     model_name: "claude-sonnet-4-20250514".to_string(),
@@ -770,6 +771,7 @@ mod tests {
                     extra_total_tokens: 0,
                     cost: 0.12,
                     missing_pricing: false,
+                    has_priced_usage: false,
                 },
             ],
             project: project.map(str::to_string),

@@ -848,6 +848,7 @@ where
                 extra_total_tokens: 0,
                 cost: codex::calculate_codex_model_cost(model, usage, pricing, speed),
                 missing_pricing: codex::codex_model_missing_pricing(model, usage, pricing),
+                has_priced_usage: false,
             }
         })
         .collect();

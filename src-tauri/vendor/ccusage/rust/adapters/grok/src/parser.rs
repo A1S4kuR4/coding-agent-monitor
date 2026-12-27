@@ -508,6 +508,7 @@ fn missing_grok_pricing(
         raw_model,
         pricing_candidates(raw_model),
         total_usage_tokens(usage),
+        usage.cache_creation_token_count(),
         Some(pricing),
     )
 }

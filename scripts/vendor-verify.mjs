@@ -43,18 +43,21 @@ const EXPECTED = {
 		tree: "c489445deffa68bcf863ed97ca29dce948c40509",
 		baseCommit: "739e88fa67b9e584dfa9722c8207fa8b09b62802",
 	},
+	verifiedRates: "ebfafff53cf26009f0f0b23080bf01e4bb033f980b1e500fd1dfb771b3104a52",
+	mixedModelCost: "ea57e612485ed7d12fb83ab84c695d92f60ddf87f7c132f949f0c657bc1f0dec",
 	litellm: {
+		entries: 4524,
 		commit: "2dccc0dc79143043889bfaf2a9ecb315e5b197e8",
-		sha256: "4d872411cbc5bf8d536abfe7c095fb373ffa403cc00016edd51622ba731ceff7",
+		sha256: "6df37eac123393ec904170b754eeb0b46d87d1030289c92babc9f8d571a971e8",
 		sourceSha256: "29906a2b1e9eca5b591bc6b30013fb57e298677cf5c77f29144a7846928dc46d",
 	},
 	modelsDev: {
 		commit: "60377f71a96b185be209ef8ad1d7725944a6486a",
-		entries: 3171,
-		sha256: "f2cf59d82de62100cf15847b5af450a10cca6b9fa03297cd6b4ebdc53f1e96da",
+		entries: 3185,
+		sha256: "cb6681c0d25d1a230295a0502d205077d422487580f0cfe708bccdbab272b6ee",
 		sourceSha256: "37ea6f07834a43a88873bc22835f13b3fe53cd1c6fd51f383e0545a025d56173",
 		rulesSha256: "57dff8900c025ae3b2e3583247b0f7babba47ba73536af6a643bf0cd0bc81365",
-		// pristine v20.0.20 blob; the vendored snapshot adds one additive entry
+		// pristine v20.0.20 blob before the refresh and CAM additions
 		sha256_upstream_pristine: "be347bd498cb046c2045e018e068aa228a76b34485613e2254f21a48b889eecd",
 	},
 	// Regenerate both pins together when refreshing the standalone workspace lock.
@@ -240,6 +243,20 @@ function main() {
 			manifest.get(ratePatch) === supplement.sha256 &&
 			supplement.sha256 === pricingManifest.supplement.sha256,
 	);
+	for (const [section, key, patch] of [
+		["verified_rates", "verifiedRates", "0009-verified-model-prices.patch"],
+		["mixed_model_cost", "mixedModelCost", "0010-mixed-model-cost.patch"],
+	]) {
+		const record = parseTomlSection(upstreamToml, section);
+		check(
+			patch + " matches the manifest and release pin",
+			record?.patch_file === "patches/" + patch &&
+				pricingManifest[key]?.patch === patch &&
+				manifest.get(record.patch_file) === EXPECTED[key] &&
+				record.sha256 === EXPECTED[key] &&
+				pricingManifest[key].sha256 === EXPECTED[key],
+		);
+	}
 	const litellmBuffer = tracked.get("pricing/litellm-pricing.json");
 	check(
 		"LiteLLM snapshot SHA-256 matches pin",
@@ -255,6 +272,52 @@ function main() {
 	if (modelsDevBuffer) {
 		const snapshot = JSON.parse(modelsDevBuffer.toString("utf8"));
 		const entry = snapshot[EXPECTED.additiveEntry.name];
+		const rates = JSON.parse(litellmBuffer?.toString("utf8") ?? "{}");
+		check(
+			"both local pricing table sizes match the reviewed snapshot",
+			Object.keys(rates).length === EXPECTED.litellm.entries &&
+				pricingManifest.litellm?.entries === EXPECTED.litellm.entries &&
+				pricingManifest.litellm?.bytes === litellmBuffer?.length &&
+				pricingManifest.modelsDev?.entries === EXPECTED.modelsDev.entries,
+		);
+		// USD per million for input, output, writes, reads, followed by Fast and tier size.
+		for (const [model, input, output, write, read, fast, boundary] of [
+			["gpt-6.2-sol", 2, 10, 2.5, 0.1, 2, 272000],
+			["gpt-6.2-astra", 8, 40, 10, 0.4, 2, 272000],
+			["gpt-6.1-sol", 2, 10, 2.5, 0.1, 2, 272000],
+			["gpt-6.1-terra", 1, 5, 1.25, 0.05, 2, 272000],
+			["claude-opus-5-6", 4, 20, 5, 0.2, 2],
+			["claude-sonnet-5-6", 2, 10, 2.5, 0.1],
+			["claude-sonnet-5-5", 2, 10, 2.5, 0.1],
+			["claude-fable-5-2", 8, 40, 10, 0.2, 2],
+			["claude-mythos-5-2", 8, 40, 10, 0.2, 2],
+			["claude-haiku-5-5", 0.1, 0.5, 0.125, 0.01, undefined, 100000],
+			["glm-5.4", 1.4, 4.4, undefined, 0.26],
+			["MiniMax-M4", 0.8, 3.1, undefined, 0.05],
+			["MiniMax-M4-Highspeed", 1.6, 6.2, undefined, 0.1],
+			["MiniMax-M3.1-Flash", 0.15, 0.6, undefined, 0.015],
+		]) {
+			const rate = rates[model];
+			const cost = snapshot[model]?.cost;
+			const high = cost?.tiers?.[0];
+			const inputFactor = boundary === 100000 ? 5 : 2;
+			const outputFactor = boundary === 100000 ? 5 : 1.5;
+			check(
+				"verified prices and tier for " + model,
+				rate?.input_cost_per_token === Number(input + "e-6") &&
+					rate.output_cost_per_token === Number(output + "e-6") &&
+					rate.cache_creation_input_token_cost === (write === undefined ? undefined : Number(write + "e-6")) &&
+					rate.cache_read_input_token_cost === Number(read + "e-6") &&
+					rate.provider_specific_entry?.fast === fast &&
+					cost?.input === input && cost.output === output &&
+					cost.cache_read === read && cost.cache_write === write &&
+					(boundary === undefined ? cost.tiers === undefined :
+						cost.tiers?.length === 1 && high.tier?.type === "context" &&
+						high.tier.size === boundary && high.input === input * inputFactor &&
+						high.output === output * outputFactor && high.cache_write === write * inputFactor &&
+						high.cache_read === read * inputFactor),
+			);
+		}
 		check(
 			"models.dev snapshot digest matches UPSTREAM.toml/manifest pin",
 			modelsDevToml?.sha256 === sha256(modelsDevBuffer) &&

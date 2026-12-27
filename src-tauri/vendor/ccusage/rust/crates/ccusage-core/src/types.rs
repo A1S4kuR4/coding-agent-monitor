@@ -107,6 +107,81 @@ pub struct ModelBreakdown {
     // collectors can distinguish "priced at zero" from "no pricing entry"
     // (the product null-vs-zero cost contract). Upstream skips this field.
     pub missing_pricing: bool,
+    // CAM 0010. Only mixed rows need additional evidence. In particular,
+    // a priced zero cannot be recovered from an aggregate amount of zero.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub has_priced_usage: bool,
+}
+
+impl ModelBreakdown {
+    fn includes_priced_usage(&self) -> bool {
+        self.has_priced_usage
+            || self.cost > 0.0
+            || (!self.missing_pricing
+                && (self.input_tokens > 0
+                    || self.output_tokens > 0
+                    || self.cache_creation_tokens > 0
+                    || self.cache_read_tokens > 0
+                    || self.extra_total_tokens > 0))
+    }
+
+    pub fn add_breakdown(&mut self, item: &Self) {
+        let missing = self.missing_pricing || item.missing_pricing;
+        self.has_priced_usage =
+            missing && (self.includes_priced_usage() || item.includes_priced_usage());
+        self.missing_pricing = missing;
+        self.input_tokens += item.input_tokens;
+        self.output_tokens += item.output_tokens;
+        self.cache_creation_tokens += item.cache_creation_tokens;
+        self.cache_read_tokens += item.cache_read_tokens;
+        self.extra_total_tokens += item.extra_total_tokens;
+        self.cost += item.cost;
+    }
+}
+
+#[test]
+fn cam_mixed_model_preserves_zero_without_counting_empty_entries() {
+    let unpriced = ModelBreakdown {
+        input_tokens: 3,
+        missing_pricing: true,
+        ..Default::default()
+    };
+    let free = ModelBreakdown {
+        cache_read_tokens: 7,
+        ..Default::default()
+    };
+    let mut empty = ModelBreakdown::default();
+    empty.add_breakdown(&unpriced);
+    assert!(
+        serde_json::to_value(&empty)
+            .unwrap()
+            .get("hasPricedUsage")
+            .is_none()
+    );
+    assert!(
+        serde_json::to_value(&free)
+            .unwrap()
+            .get("hasPricedUsage")
+            .is_none()
+    );
+    for (a, b) in [(&free, &unpriced), (&unpriced, &free)] {
+        let mut mixed = a.clone();
+        mixed.add_breakdown(b);
+        let mut aggregate = ModelBreakdown::default();
+        aggregate.add_breakdown(&mixed);
+        let json = serde_json::to_value(aggregate).unwrap();
+        assert_eq!(json["hasPricedUsage"], true);
+        assert_eq!(json["missingPricing"], true);
+        assert_eq!(json["cost"], 0.0);
+        assert_eq!(json["inputTokens"], 3);
+        assert_eq!(json["cacheReadTokens"], 7);
+    }
+    let mut partial = ModelBreakdown::default();
+    partial.add_breakdown(&ModelBreakdown {
+        cost: 0.000197,
+        ..unpriced
+    });
+    assert!(partial.has_priced_usage && partial.missing_pricing);
 }
 
 #[derive(Debug, Clone)]

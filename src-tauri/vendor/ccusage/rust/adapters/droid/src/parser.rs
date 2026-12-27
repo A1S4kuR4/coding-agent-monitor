@@ -170,6 +170,7 @@ pub(super) fn missing_droid_pricing(entry: &DroidEntry, pricing: &PricingMap) ->
         &entry.model,
         droid_model_candidates(entry),
         crate::total_usage_tokens(usage),
+        usage.cache_creation_token_count(),
         Some(pricing),
     )
 }

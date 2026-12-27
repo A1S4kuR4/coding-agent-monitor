@@ -4,39 +4,38 @@ import { dictFor } from "./i18n";
 import { formatUsd } from "./formatUsd";
 
 export interface CostDisplay {
-  /** "value": a complete estimated cost. "unavailable": usage exists but no
-   * complete estimate can be computed. "notApplicable": no usage to price. */
-  kind: "value" | "unavailable" | "notApplicable";
-  /** Full display copy — the concrete reason for a non-value state. */
+  kind: "value" | "partial" | "missing" | "unavailable" | "notApplicable";
   text: string;
-  /** Short slot label (review A2): identical to `text` for a priced value;
-   * a quiet "n/a" mark for every other state. The full reason stays available
-   * via the tooltip / "About these numbers". */
   short: string;
 }
 
-/** Projects a day's cost slot into user-visible copy. A real (priced) zero
- * stays `$0.00`; a missing price is "unavailable" with its concrete reason;
- * no usage is "N/A" — none of these ever collapse into the others. The short
- * form visually demotes the negative states (A2) while `text` keeps carrying
- * the distinction. */
 export function costDisplay(
   costUsd: number | null,
   costUnknownReason: CostUnknownReason | null,
   hasUsage: boolean,
   lang: Language,
+  knownCostUsd: number | null = null,
 ): CostDisplay {
   const d = dictFor(lang);
+  if (!hasUsage) return { kind: "notApplicable", text: d.costNoUsage, short: d.costNoUsage };
   const formatted = formatUsd(costUsd);
   if (formatted !== null) {
     return { kind: "value", text: d.costValue(formatted), short: d.costValue(formatted) };
   }
-  if (hasUsage) {
-    const text =
-      costUnknownReason === "missingModelPricing"
-        ? d.costMissingPrices
-        : d.costUnavailable;
-    return { kind: "unavailable", text, short: d.costNa };
+  const known = formatUsd(knownCostUsd);
+  if (known !== null) {
+    return { kind: "partial", text: d.costPartial(known), short: d.costPartial(known) };
   }
-  return { kind: "notApplicable", text: d.costNoUsage, short: d.costNa };
+  if (costUnknownReason === "missingModelPricing") {
+    return { kind: "missing", text: d.costMissingPrices, short: d.costMissingShort };
+  }
+  return { kind: "unavailable", text: d.costUnavailable, short: d.costUnavailable };
+}
+
+/** Never round a partial share into 0% or 100%. */
+export function pricedShareText(share: number | null | undefined): string | null {
+  if (share == null || !Number.isFinite(share) || share < 0 || share > 1) return null;
+  if (share === 0 || share === 1) return `${share * 100}%`;
+  const pct = (share * 100).toFixed(1);
+  return pct === "0.0" ? "< 0.1%" : pct === "100.0" ? "> 99.9%" : `${pct}%`;
 }

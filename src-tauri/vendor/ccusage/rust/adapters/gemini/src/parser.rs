@@ -531,6 +531,7 @@ fn missing_gemini_pricing(
         model,
         model_candidates(model),
         crate::total_usage_tokens(usage),
+        usage.cache_creation_token_count(),
         Some(pricing),
     )
 }

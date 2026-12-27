@@ -195,6 +195,7 @@ fn missing_open_code_pricing(
         model,
         open_code_model_candidates(model, provider),
         crate::total_usage_tokens(usage),
+        usage.cache_creation_token_count(),
         pricing,
     )
 }

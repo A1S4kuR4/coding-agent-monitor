@@ -44,7 +44,8 @@ import {
   type ViewStateErrorReason,
 } from "./features/usage/viewState";
 import { formatPercent } from "./features/usage/formatPercent";
-import { costDisplay } from "./features/usage/costDisplay";
+import { CostSlot } from "./features/usage/CostSlot";
+import { agentCost, rangeCost } from "./features/usage/costSummary";
 import { cacheInputShare } from "./features/usage/cacheInputShare";
 import { relativeTime } from "./features/usage/relativeTime";
 import { agentMeta, compareByMeta, sortAgents } from "./features/usage/agents";
@@ -948,14 +949,6 @@ function App() {
   const refreshFailed = collection.lastAttempt?.outcome === "failed";
   const stale = collection.freshness.status !== "fresh";
   const todayAgents = activeAgentRows(summary.today.agents);
-  // Cost slot: a priced zero stays $0.00, a missing price shows why the
-  // estimate is unavailable, and no usage is N/A — three distinct states.
-  const cost = costDisplay(
-    summary.today.estimatedCostUsd,
-    summary.today.costUnknownReason,
-    summary.today.totalTokens > 0,
-    lang,
-  );
   const shareText = formatPercent(summary.today.cacheReadShare);
   const updatedText = relativeTime(summary.collectedAt, new Date(), lang);
 
@@ -1172,21 +1165,10 @@ function App() {
           )}
           <p className="unit">{d.tokensUnit}</p>
 
-          {/* Cost slot (review A2): a priced value shows in full; every other
-              state demotes to a quiet short mark whose tooltip still carries
-              the concrete reason (and the statistics explainer the semantics).
-              The three states stay distinct — no fake $0.00, no collapsed copy. */}
-          <p className="meta">
-            {cost.kind === "value" ? (
-              <span className="meta-cost">{cost.text}</span>
-            ) : (
-              <span
-                className="meta-cost meta-cost-unknown cost-na"
-                title={cost.text}
-              >
-                {cost.short}
-              </span>
-            )}
+          <div className="meta">
+            <div className="meta-cost">
+              <CostSlot cost={summary.today} hasUsage={summary.today.totalTokens > 0} lang={lang} />
+            </div>
             {shareText !== null && (
               <>
                 <span className="meta-sep" aria-hidden="true">
@@ -1195,7 +1177,7 @@ function App() {
                 <span className="meta-cache">{d.cachedInput(shareText)}</span>
               </>
             )}
-          </p>
+          </div>
 
           {/* Composition strip (review B1 + A3): today's core "where did the
               tokens go" data, zero scroll from the big number. Hidden only
@@ -1306,6 +1288,9 @@ function App() {
                         className="agent-models"
                         id={`agent-models-${agent.id}`}
                       >
+                        <div className="agent-cost">
+                          <CostSlot cost={agentCost(agent)} hasUsage={agent.tokens > 0} lang={lang} scope={agent.displayName} />
+                        </div>
                         {(agent.reasoningTokens > 0 ||
                           agent.unclassifiedTokens > 0 ||
                           agentCacheShare !== null) && (
@@ -1353,6 +1338,9 @@ function App() {
                                 <dt>
                                   <span className="model-name">
                                     {model.modelDisplayName}
+                                    {agent.missingPricingModels?.includes(model.modelName) && (
+                                      <span className="missing-price"> · {d.missingPrice}</span>
+                                    )}
                                   </span>
                                   <span className="model-composition">
                                     {composition}
@@ -1391,6 +1379,16 @@ function App() {
           <div className="section-heading">
             <h2 id="trend-heading">{historyRange === 7 ? d.last7Days : d.last30Days}</h2>
             <span>{historyRange === 30 && !history ? "—" : d.total(trendTotal <= BigInt(Number.MAX_SAFE_INTEGER) ? formatTokens(Number(trendTotal)) : trendTotal.toLocaleString(lang))}</span>
+          {historyDays.length > 0 && (
+            <div className="range-cost">
+              <CostSlot
+                cost={rangeCost(historyDays, activeFilter, historyRange === 30 ? history : null)}
+                hasUsage={trendTotal > 0n}
+                lang={lang}
+                scope={activeFilterName}
+              />
+            </div>
+          )}
           <div className="history-controls" role="group" aria-label={d.historyRange}>
             <button type="button" aria-pressed={historyRange === 7} onClick={() => chooseRange(7)}>{d.days7}</button>
             <button ref={historyButton} type="button" aria-pressed={historyRange === 30} onClick={() => chooseRange(30)}>{d.days30}</button>
@@ -1429,9 +1427,6 @@ function App() {
                       {historyWarning && <strong className="history-warning">{historyWarning}</strong>}
                     </summary>
                     <p>{history.scope.startDate} – {history.scope.endDate} · {history.scope.timeZone} · {d.historyIncludesToday}</p>
-                    <p>{d.allAgentsCost(costDisplay(
-                      history.estimatedCostUsd, null, history.days.some(day => day.totalTokens > 0), lang,
-                    ).text)}</p>
                     {historyWarning && <p>{d.historyOld}</p>}
                   </details>
                   <button
@@ -1738,11 +1733,14 @@ function App() {
                   basis={deltaBasisFor(selectedIndex)}
                   dateLabel={weekMode ? seriesDateLabel(selected) : undefined}
                 />
-                <p>
-                  {d.allAgentsCost(costDisplay(
-                    selected.estimatedCostUsd, selected.costUnknownReason, selected.totalTokens > 0, lang,
-                  ).text)}
-                </p>
+                <div className="selected-cost">
+                  <CostSlot
+                    cost={activeFilter === null ? selected : rangeCost([selected], activeFilter)}
+                    hasUsage={dayValue(selected, activeFilter) > 0}
+                    lang={lang}
+                    scope={activeFilterName}
+                  />
+                </div>
                 <p>{weekMode ? d.selectedWeekAll : d.selectedDayAll}</p>
                 <BreakdownList total={selected.totalTokens} breakdown={selected.tokenBreakdown} d={d} />
                 {sortAgents(selected.agents).map(agent => <details key={agent.id} className="history-models">
@@ -1750,10 +1748,18 @@ function App() {
                     <Sigil id={agent.id} colorVar={agentMeta(agent.id).colorVar} />
                     {agent.displayName} · {agent.tokens.toLocaleString(lang)} Token
                   </summary>
+                  <div className="agent-cost">
+                    <CostSlot cost={agentCost(agent)} hasUsage={agent.tokens > 0} lang={lang} scope={agent.displayName} />
+                  </div>
                   {agent.reasoningTokens > 0 && <p>{d.includesReasoning(agent.reasoningTokens.toLocaleString(lang))}</p>}
                   {agent.unclassifiedTokens > 0 && <p>{d.includesUnclassified(agent.unclassifiedTokens.toLocaleString(lang))}</p>}
                   {agent.models.map(model => <div key={model.modelName}>
-                    <p>{model.modelDisplayName} · {model.totalTokens.toLocaleString(lang)} Token</p>
+                    <p>
+                      {model.modelDisplayName} · {model.totalTokens.toLocaleString(lang)} Token
+                      {agent.missingPricingModels?.includes(model.modelName) && (
+                        <span className="missing-price"> · {d.missingPrice}</span>
+                      )}
+                    </p>
                     <BreakdownList total={model.totalTokens} breakdown={{ ...model, reasoningTokens: 0, unclassifiedTokens: 0 }} d={d} />
                   </div>)}
                   {agent.models.length === 0 && <p>{d.noModelDetails}</p>}

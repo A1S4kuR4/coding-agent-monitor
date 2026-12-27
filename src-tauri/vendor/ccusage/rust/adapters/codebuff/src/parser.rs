@@ -440,6 +440,7 @@ pub(super) fn missing_codebuff_pricing(
         &entry.model,
         candidates,
         crate::total_usage_tokens(usage),
+        usage.cache_creation_token_count(),
         Some(pricing),
     )
 }

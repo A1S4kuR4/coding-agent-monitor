@@ -354,3 +354,44 @@ Update the two SHA-256 pins in `scripts/vendor-verify.mjs` and the vendor
 manifest from LF Git blobs. Check `cargo metadata --locked --all-features`
 in the standalone workspace, run the security audit and workspace tests,
 then replay the import with `--check-staged` and run `pnpm vendor:verify`.
+
+## 0009 — Direct API rates and exact identifiers (2026-12-27)
+
+Apply `patches/0009-verified-model-prices.patch` after 0008. It adds 14
+verified identifiers to both local tables. All earlier entries and catalog
+rules stay pinned. LiteLLM prices are USD per token. The models.dev table
+uses USD per million and supplies the complete-request thresholds to both
+aggregation and billing. See `pricing/pricing-manifest.json` for source URLs.
+
+- GPT-6.2 Sol and Astra, GPT-6.1 Sol and Terra. Above 272,000 input tokens, including
+  cache reads, use 2× input/cache and 1.5× output for the entire request.
+  Fast is 2×. The write rate is for 30 minutes. Codex logs without write
+  counts cannot reconstruct cache writes or distinguish retention plans.
+- Claude Opus 5.6, Fable 5.2 and Mythos 5.2 have 2× Fast rates. Sonnet 5.5 and 5.6 use
+  standard rates. Haiku 5.5 applies 5× to the full request above 100,000
+  input tokens, including reads and writes. Existing Claude code bills
+  5-minute and 1-hour writes separately.
+- GLM-5.4, MiniMax-M4, MiniMax-M4-Highspeed and MiniMax-M3.1-Flash use
+  direct API input, output and cache-read prices. For unquoted writes the
+  candidate adapters pass the write count into the shared missing-price
+  check. Keep the priced subtotal and mark the model incomplete. Explicit
+  recorded amounts still follow each adapter's own precedence rules.
+
+Restrict these entries to exact identifiers. Upstream `exactOnly` still
+allows punctuation substitutions and can disagree with aggregation about
+the applicable threshold. No batch, Ultrafast, regional or hosted-service
+multipliers are inferred. The embedded tables require no network refresh.
+
+## 0010 — Mixed model evidence (2026-12-27)
+
+Apply `patches/0010-mixed-model-cost.patch` after 0009. Share one model
+breakdown merge operation across core summaries, Claude's daily path and
+the unified adapter. A row with missing pricing emits `hasPricedUsage: true`
+if it includes a known subtotal, including a priced zero with nonzero usage.
+Empty rows provide no such evidence. The flag conveys no token percentage.
+The complete and fully missing cases retain their old serialized shape.
+
+Regenerate each patch from its own affected files against the preceding
+state. Recompute the pricing manifests, verifier pins and LF blob manifest.
+Test the isolated Rust workspace, replay with `--check-staged` and run
+`pnpm vendor:verify` before accepting an update.

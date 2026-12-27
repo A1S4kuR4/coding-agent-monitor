@@ -214,6 +214,7 @@ fn missing_hermes_pricing(entry: &HermesEntry, pricing: &PricingMap) -> Option<S
         &entry.model,
         model_candidates(entry),
         crate::total_usage_tokens(usage),
+        usage.cache_creation_token_count(),
         Some(pricing),
     )
 }

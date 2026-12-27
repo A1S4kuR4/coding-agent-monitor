@@ -158,6 +158,9 @@ mod tests {
             },
             estimated_cost_usd: None,
             cost_unknown_reason: None,
+            known_cost_usd: None,
+            priced_token_share: None,
+            missing_pricing_models: vec![],
             cache_read_share: None,
             agents: vec![],
         };
@@ -174,6 +177,44 @@ mod tests {
                 coverage: CoverageInfo::complete(),
             },
         }
+    }
+
+    #[test]
+    fn v1_snapshot_without_cost_details_loads_without_inferred_prices() {
+        let dir = temp_dir("v1");
+        let store = FileSnapshotStore::new(&dir);
+        let mut legacy = serde_json::json!({
+            "version": 1,
+            "snapshot": snapshot("2026-09-06", "2026-09-06T04:00:00Z")
+        });
+        let summary = &mut legacy["snapshot"]["summary"];
+        let mut day = summary["today"].take();
+        for key in ["knownCostUsd", "pricedTokenShare", "missingPricingModels"] {
+            assert!(day.as_object_mut().unwrap().remove(key).is_some());
+        }
+        day["costUnknownReason"] = serde_json::json!("missingModelPricing");
+        day["agents"] = serde_json::json!([{
+            "id": "codex", "displayName": "Codex", "tokens": 42,
+            "reasoningTokens": 0, "unclassifiedTokens": 0, "models": []
+        }]);
+        summary["last7Days"][0] = day.clone();
+        summary["today"] = day;
+        fs::write(&store.path, legacy.to_string()).unwrap();
+
+        let restored = store.load().expect("v1 snapshot").summary;
+        assert_eq!(restored.today, restored.last7_days[0]);
+        assert_eq!(restored.today.total_tokens, 42);
+        assert!(restored.today.cost_unknown_reason.is_some());
+        assert_eq!(restored.today.known_cost_usd, None);
+        assert_eq!(restored.today.priced_token_share, None);
+        assert!(restored.today.missing_pricing_models.is_empty());
+        let agent = &restored.today.agents[0];
+        assert_eq!(agent.estimated_cost_usd, None);
+        assert_eq!(agent.known_cost_usd, None);
+        assert_eq!(agent.priced_token_share, None);
+        assert_eq!(agent.cost_unknown_reason, None);
+        assert!(agent.missing_pricing_models.is_empty());
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

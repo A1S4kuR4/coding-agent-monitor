@@ -12,12 +12,28 @@ export interface ModelUsage {
   totalTokens: number;
 }
 
+/** Missing model ids are scoped to their agent, even for identical names. */
+export interface MissingPricingModel {
+  agentId: string;
+  modelName: string;
+}
+
+/** Optional for v1 snapshots. A known subtotal is present only when partial,
+ * including a priced zero. Token coverage is a ratio, not a cost fraction. */
+export interface CostCoverage<Model = MissingPricingModel> {
+  estimatedCostUsd?: number | null;
+  knownCostUsd?: number | null;
+  pricedTokenShare?: number | null;
+  costUnknownReason?: CostUnknownReason | null;
+  missingPricingModels?: Model[];
+}
+
 /** One agent on a single day. `id` mirrors the open-string ccusage agent id
  * (e.g. `claude`, `codex`, or any future agent); `displayName` is produced by
  * the Rust adapter and is always safe to render. `tokens` is the agent's
  * authoritative total (it may exceed the sum of `models`, which is an
  * informational breakdown for the expandable view). */
-export interface AgentUsage {
+export interface AgentUsage extends CostCoverage<string> {
   id: string;
   displayName: string;
   tokens: number;
@@ -39,7 +55,7 @@ export interface TokenBreakdown {
   unclassifiedTokens: number;
 }
 
-export interface DailyUsage {
+export interface DailyUsage extends CostCoverage {
   date: string;
   totalTokens: number;
   tokenBreakdown: TokenBreakdown;
@@ -159,7 +175,7 @@ export interface UsageCollectionState {
 }
 
 /** On-demand local history; never replaces today's collection state. */
-export interface HistoryUsage {
+export interface HistoryUsage extends CostCoverage {
   scope: UsageScope;
   collectedAt: string;
   days: DailyUsage[];

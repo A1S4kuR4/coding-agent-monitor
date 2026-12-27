@@ -6,6 +6,7 @@ import {
   buildWeekBuckets,
   dayValue,
 } from "./chartView";
+import { rangeCost } from "./costSummary";
 import type { DailyUsage } from "../../types/usage";
 
 function dtotal(totalTokens: number): number {
@@ -495,7 +496,7 @@ describe("buildWeekBuckets (review B2)", () => {
     });
   });
 
-  it("never fakes a bucket cost: one unpriced day with usage poisons the sum", () => {
+  it("retains the known subtotal while withholding an incomplete total", () => {
     const days = [
       pricedDay("2026-08-24", [["claude", "Claude Code", 100]], {
         estimatedCostUsd: 1.5,
@@ -508,6 +509,51 @@ describe("buildWeekBuckets (review B2)", () => {
     const [bucket] = buildWeekBuckets(days);
     expect(bucket.estimatedCostUsd).toBeNull();
     expect(bucket.costUnknownReason).toBe("missingModelPricing");
+    expect(bucket.knownCostUsd).toBe(1.5);
+    expect(bucket.pricedTokenShare).toBeNull();
+  });
+
+  it("merges partial days without losing priced zero or conflating identical IDs across agents", () => {
+    const rows: [string, string, number][] = [["a", "Alpha", 30], ["b", "Beta", 30]];
+    const first = pricedDay("2026-08-24", rows, {
+      knownCostUsd: 0, pricedTokenShare: 0.5, costUnknownReason: "missingModelPricing",
+      missingPricingModels: [{ agentId: "a", modelName: "same" }, { agentId: "b", modelName: "same" }],
+    });
+    const next = pricedDay("2026-08-25", [["a", "Alpha", 40]], {
+      pricedTokenShare: 0, costUnknownReason: "missingModelPricing",
+      missingPricingModels: [{ agentId: "a", modelName: "same" }],
+    });
+    for (const agent of [...first.agents, ...next.agents]) {
+      agent.costUnknownReason = "missingModelPricing";
+      agent.missingPricingModels = ["same"];
+      agent.pricedTokenShare = 0;
+    }
+    first.agents[0].knownCostUsd = 0;
+    first.agents[0].pricedTokenShare = 1;
+    const days = [first, next];
+    const [week] = buildWeekBuckets(days);
+    expect(week).toMatchObject({
+      totalTokens: 100, knownCostUsd: 0, estimatedCostUsd: null, pricedTokenShare: 0.3,
+      missingPricingModels: first.missingPricingModels,
+    });
+    expect(rangeCost(days, null)).toMatchObject({ knownCostUsd: 0, pricedTokenShare: 0.3 });
+    expect(rangeCost(days, "a")).toMatchObject({
+      knownCostUsd: 0, pricedTokenShare: 30 / 70, missingPricingModels: next.missingPricingModels,
+    });
+    expect(rangeCost([week], "a")).toEqual(rangeCost(days, "a"));
+    expect(rangeCost([week], "b")).toMatchObject({ knownCostUsd: null, pricedTokenShare: 0 });
+  });
+
+  it("does not infer a missing-price reason, an agent amount, or unreliable coverage", () => {
+    const old = pricedDay("2026-08-24", [["a", "Alpha", 30]], { estimatedCostUsd: 1, pricedTokenShare: 1 });
+    const unknown = pricedDay("2026-08-25", [["a", "Alpha", 5]], { pricedTokenShare: 1.1 });
+    const [week] = buildWeekBuckets([old, unknown]);
+    expect(week).toMatchObject({
+      estimatedCostUsd: null, knownCostUsd: 1, pricedTokenShare: null, costUnknownReason: null,
+    });
+    expect(rangeCost([week], "a")).toMatchObject({
+      estimatedCostUsd: null, knownCostUsd: null, costUnknownReason: null, missingPricingModels: [],
+    });
   });
 
   it("sums the bucket cost when every day with usage is priced", () => {

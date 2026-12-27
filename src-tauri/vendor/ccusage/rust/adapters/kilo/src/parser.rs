@@ -234,6 +234,7 @@ fn missing_kilo_pricing(
         model,
         model_candidates(model, provider),
         crate::total_usage_tokens(data.message.usage),
+        data.message.usage.cache_creation_token_count(),
         Some(pricing),
     )
 }

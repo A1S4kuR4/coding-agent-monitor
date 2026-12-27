@@ -1,14 +1,16 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{Duration, NaiveDate};
 use serde::Deserialize;
 
 use crate::{
     collector::snapshot_protocol::{AgentSnapshotOutcomeV1, CollectorSnapshotResponseV1},
+    collector::{CostNanoUsd, UsageRecord},
     error::AppError,
     usage::{
-        AgentUsage, CostUnknownReason, CoverageInfo, CoverageStatus, DailyUsage, ModelUsage,
-        SourceDiagnostic, SourceDiagnosticKind, TokenBreakdown, UsageSummary,
+        AgentUsage, CostUnknownReason, CoverageInfo, CoverageStatus, DailyUsage,
+        MissingPricingModel, ModelUsage, SourceDiagnostic, SourceDiagnosticKind, TokenBreakdown,
+        UsageSummary,
     },
 };
 
@@ -141,11 +143,126 @@ struct ModelTotals {
     total: u64,
 }
 
+/// Combine the authoritative record amounts exactly once. A partial amount
+/// remains distinct from a complete estimate and from no priced evidence.
+#[derive(Default)]
+struct CostTotals {
+    nano_usd: Option<i128>,
+    incomplete: bool,
+    missing_pricing: bool,
+    missing_models: BTreeSet<MissingPricingModel>,
+    tokens: u64,
+    priced_tokens: u64,
+    uncertain_share: bool,
+}
+
+impl CostTotals {
+    fn from_record(record: &UsageRecord) -> Self {
+        if record.total_tokens == 0 {
+            return Self::default();
+        }
+        let mut result = Self {
+            tokens: record.total_tokens,
+            ..Self::default()
+        };
+        let missing = |model: &str| MissingPricingModel {
+            agent_id: record.agent.id().to_owned(),
+            model_name: model.to_owned(),
+        };
+        for model in &record.models_missing_pricing {
+            result.missing_models.insert(missing(&model.0));
+        }
+
+        // Only use the breakdown to establish pricing coverage. Model costs
+        // are already included in the record, even when a single model has
+        // both explicitly priced and unpriced requests.
+        let mut attributed = 0u128;
+        let mut priced = 0u128;
+        let mut mixed_model = false;
+        for model in &record.model_breakdowns {
+            let tokens = u128::from(model.input_tokens)
+                + u128::from(model.output_tokens)
+                + u128::from(model.cache_creation_tokens)
+                + u128::from(model.cache_read_tokens)
+                + u128::from(model.reasoning_tokens);
+            attributed += tokens;
+            if model.missing_pricing {
+                result.missing_models.insert(missing(&model.model.0));
+                mixed_model |= tokens > 0 && model.cost.is_some();
+            } else if record.models_missing_pricing.contains(&model.model) {
+                result.uncertain_share = true;
+            } else {
+                priced += tokens;
+            }
+        }
+        result.missing_pricing = !result.missing_models.is_empty();
+        // The vendor's zero placeholder for fully unpriced data cannot
+        // establish a known zero. Explicit pricing evidence can.
+        if !result.missing_pricing || priced > 0 || mixed_model {
+            result.nano_usd = record
+                .cost
+                .map(CostNanoUsd::as_nano_usd)
+                .filter(|&n| n >= 0);
+        }
+        result.incomplete = result.missing_pricing || result.nano_usd.is_none();
+        result.uncertain_share |= mixed_model
+            || record.unclassified_tokens != 0
+            || attributed != u128::from(record.total_tokens)
+            || (result.missing_pricing && priced == attributed)
+            || (result.nano_usd.is_none() && priced > 0);
+        if !result.uncertain_share {
+            result.priced_tokens = priced as u64;
+        }
+        result
+    }
+
+    fn merge(&mut self, part: &Self) -> Result<(), AppError> {
+        if part.tokens == 0 {
+            return Ok(());
+        }
+        if let Some(amount) = part.nano_usd {
+            self.nano_usd = Some(self.nano_usd.unwrap_or(0).checked_add(amount).ok_or_else(
+                || AppError::invalid_ccusage("cost", "nano-USD total overflow".into()),
+            )?);
+        }
+        self.incomplete |= part.incomplete;
+        self.missing_pricing |= part.missing_pricing;
+        self.missing_models
+            .extend(part.missing_models.iter().cloned());
+        self.tokens = self.tokens.saturating_add(part.tokens);
+        self.priced_tokens = self.priced_tokens.saturating_add(part.priced_tokens);
+        self.uncertain_share |= part.uncertain_share;
+        Ok(())
+    }
+
+    fn estimated_usd(&self) -> Option<f64> {
+        self.nano_usd
+            .filter(|_| !self.incomplete)
+            .map(|n| n as f64 / 1e9)
+    }
+
+    fn known_usd(&self) -> Option<f64> {
+        self.nano_usd
+            .filter(|_| self.incomplete)
+            .map(|n| n as f64 / 1e9)
+    }
+
+    fn reason(&self) -> Option<CostUnknownReason> {
+        self.missing_pricing
+            .then_some(CostUnknownReason::MissingModelPricing)
+    }
+
+    fn share(&self) -> Option<f64> {
+        (self.tokens > 0 && !self.uncertain_share)
+            .then(|| self.priced_tokens as f64 / self.tokens as f64)
+    }
+}
+
 /// Running per-agent aggregates for one day, accumulated across duplicate
 /// (period, agent) rows with saturating arithmetic. Models aggregate separately
 /// keyed by model name, so a model split across multiple rows is merged, never
 /// dropped or double counted.
-#[derive(Clone)]
+#[derive(Default)]
 struct AgentTotals {
     tokens: u64,
     input: u64,
@@ -154,39 +271,13 @@ struct AgentTotals {
     output: u64,
     /// Source-confirmed additive reasoning/thinking outside the common fields.
     reasoning: u64,
-    cost_sum: f64,
-    /// Flips to false the moment any contributing row has an unknown or
-    /// non-finite cost, so a partial daily cost can never masquerade as a
-    /// complete total. Starts true because an empty aggregate has no unknown
-    /// price yet.
-    cost_known: bool,
-    /// True when at least one contributing row was missing a model price —
-    /// the concrete, evidence-backed reason behind `cost_known == false` that
-    /// the UI can surface as "cannot fully estimate".
-    missing_pricing: bool,
+    cost: CostTotals,
     /// raw model name -> per-model aggregates across every row for this agent.
     models: BTreeMap<String, ModelTotals>,
 }
 
-impl Default for AgentTotals {
-    fn default() -> Self {
-        Self {
-            tokens: 0,
-            input: 0,
-            cache_read: 0,
-            cache_creation: 0,
-            output: 0,
-            reasoning: 0,
-            cost_sum: 0.0,
-            cost_known: true,
-            missing_pricing: false,
-            models: BTreeMap::new(),
-        }
-    }
-}
-
 impl AgentTotals {
-    fn add(&mut self, agent: UnifiedAgent) {
+    fn add(&mut self, agent: UnifiedAgent) -> Result<(), AppError> {
         self.tokens = self.tokens.saturating_add(agent.total_tokens);
         self.input = self.input.saturating_add(agent.input_tokens);
         self.cache_read = self.cache_read.saturating_add(agent.cache_read_tokens);
@@ -197,15 +288,20 @@ impl AgentTotals {
         self.reasoning = self
             .reasoning
             .saturating_add(agent.supplemental_reasoning_tokens);
-        match agent.total_cost {
-            Some(cost) if cost.is_finite() => self.cost_sum += cost,
-            _ => {
-                self.cost_known = false;
-                // The vendor leaves totalCost unknown exactly when a price is
-                // missing, so this arm carries the missing-pricing evidence.
-                self.missing_pricing = true;
-            }
-        }
+        // Historic opt-in reports have no per-model pricing evidence.
+        let nano_usd = agent
+            .total_cost
+            .filter(|&cost| cost >= 0.0)
+            .and_then(CostNanoUsd::try_from_usd_f64)
+            .map(CostNanoUsd::as_nano_usd);
+        self.cost.merge(&CostTotals {
+            nano_usd,
+            incomplete: nano_usd.is_none(),
+            missing_pricing: agent.total_cost.is_none(),
+            tokens: agent.total_tokens,
+            uncertain_share: true,
+            ..CostTotals::default()
+        })?;
         for model in agent.model_breakdowns {
             // Copy the (Copy) component fields before moving `model_name` into
             // the key, and derive the model total from them (ccusage gives no
@@ -225,6 +321,7 @@ impl AgentTotals {
             entry.cache_creation = entry.cache_creation.saturating_add(cache_creation);
             entry.total = entry.total.saturating_add(total);
         }
+        Ok(())
     }
 }
 
@@ -309,7 +406,7 @@ pub fn normalize_reports(
         validate_row_total(&row)?;
         let day = by_date.entry(row.period).or_default();
         for agent in row.agents {
-            day.entry(agent.agent.clone()).or_default().add(agent);
+            day.entry(agent.agent.clone()).or_default().add(agent)?;
         }
     }
     for row in antigravity.daily {
@@ -348,7 +445,7 @@ pub fn normalize_reports(
                 // same expandable model detail as every other agent.
                 model_breakdowns: row.model_breakdowns,
                 supplemental_reasoning_tokens,
-            });
+            })?;
     }
 
     let last7_days = summarize_days(&by_date, today)?;
@@ -448,23 +545,6 @@ pub fn normalize_history(
                     AppError::invalid_ccusage(&agent_snapshot.agent, error.to_string())
                 })?;
             let date_key = record.date.format("%Y-%m-%d").to_string();
-            // Product contract (v0.3 plan §6.2, approved Phase 4B change #2):
-            // a record with ANY missing-pricing model has an incomplete cost —
-            // the vendor's totalCost only sums the priced models (unpriced
-            // counted as zero), so it is a misleading partial. The day cost
-            // becomes null exactly like a fully-unpriced record; a faked
-            // $0.00 or a partial sum must never reach the frontend.
-            let record_cost_known = record.models_missing_pricing.is_empty();
-            let total_cost = if record_cost_known {
-                record.cost.map(|cost| {
-                    // Nano-USD → f64 exactly as the v0.2 sidecar path reports
-                    // costs (f64 USD). One rounding at this boundary; all
-                    // parity comparisons use nano-USD before this point.
-                    cost.as_nano_usd() as f64 / 1_000_000_000.0
-                })
-            } else {
-                None
-            };
             let day = by_date.entry(date_key).or_default();
             let agent_totals = day.entry(record.agent.id().to_string()).or_default();
             agent_totals.tokens = agent_totals.tokens.saturating_add(record.total_tokens);
@@ -479,18 +559,7 @@ pub fn normalize_history(
             agent_totals.reasoning = agent_totals
                 .reasoning
                 .saturating_add(record.reasoning_tokens);
-            match total_cost {
-                Some(cost) if cost.is_finite() => agent_totals.cost_sum += cost,
-                _ => {
-                    agent_totals.cost_known = false;
-                    // In the snapshot path a record cost is unknown exactly
-                    // when a contributing model is missing pricing, so this
-                    // arm carries that evidence for the day-level reason.
-                    if !record_cost_known {
-                        agent_totals.missing_pricing = true;
-                    }
-                }
-            }
+            agent_totals.cost.merge(&CostTotals::from_record(&record))?;
             for breakdown in &record.model_breakdowns {
                 let entry = agent_totals
                     .models
@@ -512,20 +581,16 @@ pub fn normalize_history(
         }
     }
 
-    let days = summarize_range(&by_date, today, count)?;
-    let active: Vec<_> = days.iter().filter(|day| day.total_tokens > 0).collect();
-    let estimated_cost_usd =
-        if active.is_empty() || active.iter().any(|day| day.estimated_cost_usd.is_none()) {
-            None
-        } else {
-            let sum: f64 = active.iter().filter_map(|day| day.estimated_cost_usd).sum();
-            sum.is_finite().then_some(sum)
-        };
+    let (days, cost) = summarize_range(&by_date, today, count)?;
     Ok(crate::usage::HistoryUsage {
         scope: scope.clone(),
         collected_at: collected_at.to_string(),
         days,
-        estimated_cost_usd,
+        estimated_cost_usd: cost.estimated_usd(),
+        known_cost_usd: cost.known_usd(),
+        cost_unknown_reason: cost.reason(),
+        priced_token_share: cost.share(),
+        missing_pricing_models: cost.missing_models.into_iter().collect(),
         coverage: coverage_from_snapshot(snapshot),
     })
 }
@@ -591,27 +656,27 @@ fn summarize_days(
     by_date: &BTreeMap<String, BTreeMap<String, AgentTotals>>,
     today: chrono::NaiveDate,
 ) -> Result<Vec<DailyUsage>, AppError> {
-    summarize_range(by_date, today, 7)
+    summarize_range(by_date, today, 7).map(|(days, _)| days)
 }
 
 fn summarize_range(
     by_date: &BTreeMap<String, BTreeMap<String, AgentTotals>>,
     today: chrono::NaiveDate,
     count: i64,
-) -> Result<Vec<DailyUsage>, AppError> {
-    let mut last7_days = Vec::with_capacity(count as usize);
+) -> Result<(Vec<DailyUsage>, CostTotals), AppError> {
+    let mut days = Vec::with_capacity(count as usize);
+    let mut range_cost = CostTotals::default();
     for days_ago in (0..count).rev() {
         let date = today - Duration::days(days_ago);
         let date_key = date.format("%Y-%m-%d").to_string();
-        let (agents, estimated_cost_usd, cache_read_share, cost_unknown_reason) =
-            match by_date.get(&date_key) {
-                Some(day) => {
-                    let agents = build_agents(day);
-                    let (cost, share, reason) = day_metrics(day);
-                    (agents, cost, share, reason)
-                }
-                None => (Vec::new(), None, None, None),
-            };
+        let (agents, cost, cache_read_share) = match by_date.get(&date_key) {
+            Some(day) => {
+                let (cost, share) = day_metrics(day)?;
+                (build_agents(day), cost, share)
+            }
+            None => (Vec::new(), CostTotals::default(), None),
+        };
+        range_cost.merge(&cost)?;
         let total_tokens = emit_day_total(&agents)?;
         // Component totals come from the aggregated day rows; `other` absorbs the
         // residual so the five counts always sum to `total_tokens`.
@@ -619,61 +684,36 @@ fn summarize_range(
             Some(day) => token_breakdown(day, total_tokens),
             None => TokenBreakdown::zero(),
         };
-        last7_days.push(DailyUsage {
+        days.push(DailyUsage {
             date: date_key,
             total_tokens,
             token_breakdown,
-            estimated_cost_usd,
-            cost_unknown_reason,
+            estimated_cost_usd: cost.estimated_usd(),
+            known_cost_usd: cost.known_usd(),
+            cost_unknown_reason: cost.reason(),
+            priced_token_share: cost.share(),
+            missing_pricing_models: cost.missing_models.into_iter().collect(),
             cache_read_share,
             agents,
         });
     }
-    Ok(last7_days)
+    Ok((days, range_cost))
 }
 
-/// Computes the day's estimated cost, cache-input share and — when the cost is
-/// unknown despite usage — its evidence-backed reason, from the day's active
-/// (tokens > 0) agents. Cost is only a complete total when every active agent
-/// has a known cost; the cache share is `cacheRead / (input + cacheRead +
-/// cacheCreation)` and is unavailable (`None`) when the denominator is zero.
-/// The only unknown-cost cause currently produced by either collection path is
-/// a missing model price; a hypothetical other cause would yield `None` reason
-/// and stay a plain "cannot estimate" rather than a mislabelled reason.
-fn day_metrics(
-    day: &BTreeMap<String, AgentTotals>,
-) -> (Option<f64>, Option<f64>, Option<CostUnknownReason>) {
-    let mut cost_sum = 0.0f64;
-    let mut cost_known = true;
-    let mut missing_pricing = false;
-    let mut any_active = false;
+/// Aggregate active agents for the day. Cache share has its own denominator
+/// and is independent of pricing coverage.
+fn day_metrics(day: &BTreeMap<String, AgentTotals>) -> Result<(CostTotals, Option<f64>), AppError> {
+    let mut cost = CostTotals::default();
     let mut input = 0u64;
     let mut cache_read = 0u64;
     let mut cache_creation = 0u64;
 
     for totals in day.values().filter(|totals| totals.tokens > 0) {
-        any_active = true;
-        if totals.cost_known {
-            cost_sum += totals.cost_sum;
-        } else {
-            cost_known = false;
-        }
-        missing_pricing |= totals.missing_pricing;
+        cost.merge(&totals.cost)?;
         input = input.saturating_add(totals.input);
         cache_read = cache_read.saturating_add(totals.cache_read);
         cache_creation = cache_creation.saturating_add(totals.cache_creation);
     }
-
-    let cost = if any_active && cost_known && cost_sum.is_finite() && cost_sum >= 0.0 {
-        Some(cost_sum)
-    } else {
-        None
-    };
-    let cost_unknown_reason = if cost.is_none() && any_active && missing_pricing {
-        Some(CostUnknownReason::MissingModelPricing)
-    } else {
-        None
-    };
 
     let denominator = input
         .saturating_add(cache_read)
@@ -684,7 +724,7 @@ fn day_metrics(
         None
     };
 
-    (cost, share, cost_unknown_reason)
+    Ok((cost, share))
 }
 
 /// Sums a day's common components and source-confirmed additive reasoning.
@@ -812,6 +852,16 @@ fn build_agents(totals: &BTreeMap<String, AgentTotals>) -> Vec<AgentUsage> {
                     .saturating_add(totals.reasoning),
             ),
             models: build_models(&totals.models),
+            estimated_cost_usd: totals.cost.estimated_usd(),
+            known_cost_usd: totals.cost.known_usd(),
+            cost_unknown_reason: totals.cost.reason(),
+            priced_token_share: totals.cost.share(),
+            missing_pricing_models: totals
+                .cost
+                .missing_models
+                .iter()
+                .map(|m| m.model_name.clone())
+                .collect(),
         })
         .collect();
     agents.sort_by(|a, b| {
@@ -1668,6 +1718,8 @@ mod tests {
         assert_eq!(summary.today.estimated_cost_usd, Some(0.0));
         assert_eq!(summary.today.cost_unknown_reason, None);
         assert_eq!(summary.today.total_tokens, 500);
+        assert_eq!(summary.today.known_cost_usd, None);
+        assert_eq!(summary.today.priced_token_share, Some(1.0));
 
         // Full missing price: usage exists, cost must stay None and carry the
         // concrete reason instead of faking `$0.00`.
@@ -1685,6 +1737,10 @@ mod tests {
             Some(CostUnknownReason::MissingModelPricing)
         );
 
+        assert_eq!(summary.today.known_cost_usd, None);
+        assert_eq!(summary.today.priced_token_share, Some(0.0));
+        assert_eq!(summary.today.agents[0].missing_pricing_models, ["m"]);
+
         // No usage at all: cost is not applicable, not "unknown why".
         let empty = snapshot_response(vec![(
             "claude",
@@ -1696,6 +1752,109 @@ mod tests {
         let summary = normalize_snapshot(&empty, "2026-08-24", COLLECTED_AT).expect("normalize");
         assert_eq!(summary.today.estimated_cost_usd, None);
         assert_eq!(summary.today.cost_unknown_reason, None);
+        assert_eq!(summary.today.known_cost_usd, None);
+        assert_eq!(summary.today.priced_token_share, None);
+        assert!(summary.today.missing_pricing_models.is_empty());
+    }
+
+    #[test]
+    fn partial_zero_is_known_and_gaps_are_unique_per_agent_and_raw_model_id() {
+        let date = "2026-08-24";
+        let missing = wire_record("claude", date, 20, true, None);
+        let response = snapshot_response(vec![
+            (
+                "claude",
+                ReportV1 {
+                    records: vec![
+                        wire_record("claude", date, 40, false, Some("0")),
+                        missing.clone(),
+                        missing,
+                        wire_record("claude", "2026-08-23", 80, true, None),
+                        wire_record("claude", "2026-08-22", 20, false, Some("1")),
+                        wire_record("claude", "2026-08-01", 120, false, Some("2000000000")),
+                    ],
+                    diagnostics: vec![],
+                },
+            ),
+            (
+                "codex",
+                ReportV1 {
+                    records: vec![wire_record("codex", date, 20, true, None)],
+                    diagnostics: vec![],
+                },
+            ),
+        ]);
+        let scope = crate::usage::UsageScope {
+            start_date: "2026-08-18".into(),
+            end_date: date.into(),
+            time_zone: "UTC".into(),
+        };
+        let history = normalize_history(&response, &scope, COLLECTED_AT).unwrap();
+        let day = history.days.last().unwrap();
+        assert_eq!(day.total_tokens, 100);
+        assert_eq!(day.estimated_cost_usd, None);
+        assert_eq!(day.known_cost_usd, Some(0.0));
+        assert_eq!(day.priced_token_share, Some(0.4));
+        let claude = &day.agents[0];
+        assert_eq!(claude.estimated_cost_usd, None);
+        assert_eq!(claude.known_cost_usd, Some(0.0));
+        assert_eq!(claude.priced_token_share, Some(0.5));
+        assert_eq!(claude.missing_pricing_models, ["m"]);
+        assert_eq!(history.estimated_cost_usd, None);
+        assert_eq!(history.known_cost_usd, Some(1e-9));
+        assert_eq!(history.priced_token_share, Some(0.3));
+        assert_eq!(history.missing_pricing_models, day.missing_pricing_models);
+        let json = serde_json::to_value(&history).unwrap();
+        assert_eq!(
+            json["missingPricingModels"],
+            serde_json::json!([
+                {"agentId":"claude", "modelName":"m"}, {"agentId":"codex", "modelName":"m"}
+            ])
+        );
+        assert_eq!(json["days"][6]["agents"][0]["knownCostUsd"], 0.0);
+        assert_eq!(
+            json["days"][6]["agents"][0]["costUnknownReason"],
+            "missingModelPricing"
+        );
+        assert_eq!(json["costUnknownReason"], "missingModelPricing");
+    }
+
+    #[test]
+    fn uncertain_attribution_never_guesses_a_share_or_a_missing_price_reason() {
+        let date = "2026-08-24";
+        let normalize = |record| {
+            let response = snapshot_response(vec![(
+                "codex",
+                ReportV1 {
+                    records: vec![record],
+                    diagnostics: vec![],
+                },
+            )]);
+            normalize_snapshot(&response, date, COLLECTED_AT)
+                .unwrap()
+                .today
+        };
+        let absent = normalize(wire_record("codex", date, 1, false, None));
+        assert_eq!(absent.estimated_cost_usd, None);
+        assert_eq!(absent.known_cost_usd, None);
+        assert_eq!(absent.cost_unknown_reason, None);
+        assert!(absent.missing_pricing_models.is_empty());
+        assert_eq!(absent.priced_token_share, None);
+
+        for input in ["9", "11"] {
+            let mut inconsistent = wire_record("codex", date, 10, false, Some("1000"));
+            inconsistent.model_breakdowns[0].input_tokens = input.into();
+            let day = normalize(inconsistent);
+            assert_eq!(day.total_tokens, 10);
+            assert_eq!(day.estimated_cost_usd, Some(0.000001));
+            assert_eq!(day.priced_token_share, None);
+            assert_eq!(day.agents[0].priced_token_share, None);
+        }
+        let mut extra = wire_record("codex", date, 10, false, Some("1000"));
+        extra.reasoning_tokens = "2".into();
+        extra.total_tokens = "12".into();
+        extra.model_breakdowns[0].reasoning_tokens = "2".into();
+        assert_eq!(normalize(extra).priced_token_share, Some(1.0));
     }
 
     #[test]

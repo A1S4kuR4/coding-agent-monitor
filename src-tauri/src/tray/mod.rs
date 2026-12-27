@@ -355,6 +355,9 @@ mod tests {
             },
             estimated_cost_usd: None,
             cost_unknown_reason: None,
+            known_cost_usd: None,
+            priced_token_share: None,
+            missing_pricing_models: vec![],
             cache_read_share: None,
             agents: vec![],
         };

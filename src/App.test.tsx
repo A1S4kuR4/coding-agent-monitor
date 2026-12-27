@@ -895,19 +895,17 @@ describe("App — cost, coverage and statistics transparency (T02)", () => {
     expect(screen.getByText("Est. cost $0.00")).toBeTruthy();
   });
 
-  it("shows a missing-price day as a short mark whose tooltip keeps the reason, never $0.00", async () => {
+  it("labels missing prices on old snapshots and explains missing IDs without inventing a zero", async () => {
     const s = summary(1_000);
     s.today.estimatedCostUsd = null;
     s.today.costUnknownReason = "missingModelPricing";
     tauri.fetch.mockResolvedValueOnce(collectionState(s));
     render(<App />);
     await waitTotal("1K");
-    // A2: the meta slot demotes to a quiet short mark; the concrete reason
-    // stays reachable on the tooltip.
-    const mark = screen.getByText("Cost n/a ⓘ");
-    expect(mark.getAttribute("title")).toBe(
-      "Est. cost unavailable — missing model prices",
-    );
+    const mark = screen.getByRole("button", { name: "Est. cost unavailable — missing model prices · Cost details" });
+    expect(mark.textContent).toContain("Cost · missing model prices");
+    fireEvent.focus(mark);
+    expect(screen.getByRole("region", { name: "Cost details" }).textContent).toContain("Model IDs are unavailable");
     expect(document.querySelector(".meta")?.textContent).not.toContain("$0.00");
   });
 
@@ -922,8 +920,7 @@ describe("App — cost, coverage and statistics transparency (T02)", () => {
     tauri.fetch.mockResolvedValueOnce(collectionState(s));
     render(<App />);
     await waitTotal("0");
-    const mark = screen.getByText("Cost n/a ⓘ");
-    expect(mark.getAttribute("title")).toBe("Est. cost N/A — no usage");
+    expect(document.querySelector(".meta-cost")?.textContent).toBe("Est. cost N/A — no usage");
     expect(document.querySelector(".meta")?.textContent).not.toContain(
       /missing model prices/,
     );
@@ -1267,6 +1264,70 @@ describe("T07 on-demand history", () => {
       collectedAt: "2026-08-24T12:00:00Z", days, estimatedCostUsd: null,
       coverage: { status: "complete", diagnostics: [] } };
   }
+  it("keeps the partial USD amount, missing model and agent scope across daily and weekly views", async () => {
+    const history = historyFixture();
+    const active = summary(13_590_000).today;
+    const [claude, codex] = active.agents;
+    claude.estimatedCostUsd = 0.0091;
+    codex.estimatedCostUsd = null;
+    codex.knownCostUsd = 0;
+    codex.costUnknownReason = "missingModelPricing";
+    codex.missingPricingModels = [codex.models[1].modelName];
+    active.estimatedCostUsd = null;
+    active.knownCostUsd = claude.estimatedCostUsd;
+    active.costUnknownReason = "missingModelPricing";
+    active.missingPricingModels = [{ agentId: codex.id, modelName: codex.models[1].modelName }];
+    history.days[29] = active;
+    history.days[28] = { ...active, date: history.days[28].date };
+    history.knownCostUsd = 0.0182;
+    history.costUnknownReason = active.costUnknownReason;
+    history.missingPricingModels = active.missingPricingModels;
+    tauri.fetch.mockResolvedValueOnce(collectionState({
+      collectedAt: history.collectedAt, today: active, last7Days: history.days.slice(-7), coverage: history.coverage,
+    }));
+    tauri.history.mockResolvedValueOnce(history);
+    const { container } = render(<App />);
+    const month = await screen.findByRole("button", { name: "30 days" });
+    const slot = (selector: string) => container.querySelector(selector)?.textContent;
+    expect(slot(".meta-cost")).toContain("$0.0091 (partial)");
+    expect(slot(".range-cost")).toContain("$0.02 (partial)");
+    expect(slot(".selected-cost")).toContain("$0.0091 (partial)");
+    fireEvent.click(agentToggle("codex"));
+    expect(slot("#agent-models-codex .agent-cost")).toContain("Codex · Est. cost $0.00 (partial)");
+    expect(container.querySelectorAll("#agent-models-codex .missing-price")).toHaveLength(1);
+    expect(slot("#agent-models-codex .model-row:last-child")).toContain("Missing price");
+    fireEvent.click(month);
+    await waitFor(() => expect(container.querySelectorAll(".trend-day")).toHaveLength(5));
+    expect(slot(".range-cost")).toContain("$0.02 (partial)");
+    fireEvent.click(container.querySelectorAll(".trend-day")[4]);
+    expect(slot(".selected-cost")).toContain("$0.02 (partial)");
+    fireEvent.focus(container.querySelector(".selected-cost button")!);
+    expect(container.querySelectorAll(".selected-cost li")).toHaveLength(1);
+    expect(slot(".selected-cost li")).toBe("codex · gpt-5.6-luna");
+    fireEvent.click(screen.getByRole("button", { name: "Codex" }));
+    expect(slot(".range-cost")).toContain("Codex · Est. cost $0.00 (partial)");
+    expect(slot(".selected-cost")).toContain("Codex · Est. cost $0.00 (partial)");
+    expect(slot(".meta-cost")).toContain("$0.0091 (partial)");
+  });
+
+  it("never attributes an old all-agent cost or its pricing gap to a filtered agent", async () => {
+    const s = summary(13_590_000);
+    s.today.estimatedCostUsd = null;
+    s.today.costUnknownReason = "missingModelPricing";
+    s.last7Days[6] = s.today;
+    tauri.fetch.mockResolvedValueOnce(collectionState(s));
+    const { container } = render(<App />);
+    await waitTotal("13.59M");
+    fireEvent.click(screen.getByRole("button", { name: "Codex" }));
+    const selected = container.querySelector(".selected-cost button")!;
+    expect(selected.textContent).toContain("Codex · Est. cost unavailable");
+    fireEvent.focus(selected);
+    const panel = container.querySelector(".selected-cost .cost-popup")!;
+    expect(panel.textContent).toContain("no reliable estimate");
+    expect(panel.querySelector("li, .cost-share")).toBeNull();
+    expect(container.querySelector(".meta-cost")?.textContent).toContain("missing model prices");
+  });
+
   it("does no historical work on mount or tray refresh; refuses late results after 30/7/30", async () => {
     tauri.fetch.mockResolvedValue(collectionState(null));
     // Use an explicit empty but successful public summary.

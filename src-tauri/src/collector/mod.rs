@@ -435,8 +435,8 @@ pub struct ModelBreakdown {
     /// Reasoning/thinking tokens the source explicitly reports for this
     /// model. `unclassified` is only meaningful at record level.
     pub reasoning_tokens: u64,
-    /// The vendor has no pricing entry for this model; its raw cost is a zero
-    /// placeholder and `cost` here is `None`.
+    /// At least one contribution lacks pricing. For mixed usage a confirmed
+    /// subtotal may still be present. For an entirely unpriced model `cost` here is `None`.
     pub missing_pricing: bool,
     /// `None` = pricing unavailable for this model. Never a fabricated zero.
     pub cost: Option<CostNanoUsd>,

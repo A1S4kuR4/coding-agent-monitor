@@ -12,7 +12,7 @@ provenance is machine-auditable via
 `src-tauri/vendor/ccusage/UPSTREAM.toml`, `PATCHES.md`, `MANIFEST.sha256`, and
 `src-tauri/vendor/ccusage/pricing/pricing-manifest.json`. The full generated
 dependency license inventory (all 270 packages in the Rust dependency graph,
-none blocked) is `docs/V0.5.5_LICENSE_INVENTORY.md`; the lock files
+none blocked) is `docs/V0.5.6_LICENSE_INVENTORY.md`; the lock files
 (`pnpm-lock.yaml`, `src-tauri/Cargo.lock`) are the authoritative version
 record.
 
@@ -46,6 +46,10 @@ official support. The fork at the pinned commit retains the same MIT License.
 Copyright (c) 2025 ryoppippi
 
 Source: <https://github.com/sambitcreate/ccusage/tree/c58c1b3aab2eacc82add250c8229bb6192e4489b>
+
+The two offline snapshots include CAM-maintained rate and matching changes.
+See the patch list in the vendored manifest and the provider references and
+scope in `docs/V0.5.6_PRICING_AUDIT.md`.
 
 ## LiteLLM pricing snapshot
 
@@ -150,7 +154,7 @@ SOFTWARE.
 ## Rust dependencies shipped in the product
 
 The product dependency versions are recorded in `src-tauri/Cargo.lock`.
-The Windows inventory (`docs/V0.5.5_LICENSE_INVENTORY.md`) includes 270
+The Windows inventory (`docs/V0.5.6_LICENSE_INVENTORY.md`) includes 270
 registry and vendored packages, including build dependencies. The inventory
 lists versions, sources, license expressions and notice requirements.
 No packages were blocked by the project's license policy.

@@ -42,6 +42,11 @@ pub fn missing_pricing_model_for_usage(
     if mode == CostMode::Display || (mode == CostMode::Auto && cost_usd.is_some()) {
         return None;
     }
+    if let Some(model) = model
+        && missing_write_price(model, usage.cache_creation_token_count())
+    {
+        return Some(model.to_owned());
+    }
     missing_pricing_model_for_token_total(model, crate::total_usage_tokens(usage), pricing)
 }
 
@@ -61,10 +66,21 @@ pub fn missing_pricing_model_for_token_total(
         .then(|| crate::model_aliases::resolve_model_name(model).into_owned())
 }
 
+// CAM 0009. Only input, output and read rates are published for these ids.
+// Do not apply the generic Anthropic cache-write fallback to a different API.
+fn missing_write_price(model: &str, writes: u64) -> bool {
+    writes > 0
+        && matches!(
+            model,
+            "glm-5.4" | "MiniMax-M4" | "MiniMax-M4-Highspeed" | "MiniMax-M3.1-Flash"
+        )
+}
+
 pub fn missing_pricing_model_for_candidates(
     model: &str,
     candidates: impl IntoIterator<Item = String>,
     total_tokens: u64,
+    cache_writes: u64,
     pricing: Option<&PricingMap>,
 ) -> Option<String> {
     if total_tokens == 0 {
@@ -73,7 +89,8 @@ pub fn missing_pricing_model_for_candidates(
     let pricing = pricing?;
     candidates
         .into_iter()
-        .all(|candidate| pricing.find(&candidate).is_none())
+        .find(|candidate| pricing.find(candidate).is_some())
+        .is_none_or(|candidate| missing_write_price(&candidate, cache_writes))
         .then(|| crate::model_aliases::resolve_model_name(model).into_owned())
 }
 
@@ -88,6 +105,12 @@ fn calculate_cost_from_tokens(
     let Some(pricing) = pricing.and_then(|pricing| pricing.find(model)) else {
         return 0.0;
     };
+    let mut usage = usage;
+    if missing_write_price(model, usage.cache_creation_token_count()) {
+        // Keep the priced parts in the subtotal. The raw usage is unchanged.
+        usage.cache_creation_input_tokens = 0;
+        usage.cache_creation = None;
+    }
     let multiplier = if matches!(usage.speed, Some(Speed::Fast)) {
         pricing.fast_multiplier
     } else {
@@ -216,6 +239,70 @@ mod tests {
             }"#,
         );
         pricing
+    }
+
+    #[test]
+    fn cam_haiku_boundary_includes_reads_and_both_write_durations() {
+        let map = PricingMap::load_embedded();
+        let cost = |input_tokens| {
+            calculate_cost_for_usage(
+                Some("claude-haiku-5-5"),
+                TokenUsageRaw {
+                    input_tokens,
+                    output_tokens: 1,
+                    cache_read_input_tokens: 1,
+                    cache_creation: Some(CacheCreationRaw {
+                        ephemeral_5m_input_tokens: 1,
+                        ephemeral_1h_input_tokens: 1,
+                    }),
+                    ..TokenUsageRaw::default()
+                },
+                None,
+                CostMode::Auto,
+                Some(&map),
+            ) * 1e6
+        };
+        assert!((cost(99_997) - 10_000.535).abs() < 1e-9);
+        assert!((cost(99_998) - 50_003.175).abs() < 1e-9);
+    }
+
+    #[test]
+    fn cam_unquoted_writes_preserve_other_rates_and_report_missing() {
+        let map = PricingMap::load_embedded();
+        let model = "glm-5.4";
+        let usage = TokenUsageRaw {
+            input_tokens: 100,
+            output_tokens: 10,
+            cache_read_input_tokens: 50,
+            cache_creation_input_tokens: 200,
+            ..TokenUsageRaw::default()
+        };
+        let cost = calculate_cost_for_usage(Some(model), usage, None, CostMode::Auto, Some(&map));
+        assert!((cost * 1e6 - 197.0).abs() < 1e-9);
+        let missing = |explicit| {
+            super::missing_pricing_model_for_usage(
+                Some(model),
+                usage,
+                explicit,
+                CostMode::Auto,
+                Some(&map),
+            )
+        };
+        assert_eq!(missing(None).as_deref(), Some(model));
+        assert!(missing(Some(0.0)).is_none());
+        for writes in [0, 200] {
+            assert_eq!(
+                super::missing_pricing_model_for_candidates(
+                    model,
+                    ["unknown-model".to_string(), model.to_string()],
+                    160 + writes,
+                    writes,
+                    Some(&map),
+                )
+                .is_some(),
+                writes > 0
+            );
+        }
     }
 
     #[test]

@@ -1,0 +1,669 @@
+diff --git a/pricing/litellm-pricing.json b/pricing/litellm-pricing.json
+index abc84f6989eab9fb0aaf6b6898a889c23b719d80..692793460036af614f1dd9b91650a43a2f140fc9 100644
+--- a/pricing/litellm-pricing.json
++++ b/pricing/litellm-pricing.json
+@@ -1,4 +1,105 @@
+ {
++    "gpt-6.2-sol": {
++        "input_cost_per_token": 2e-6,
++        "output_cost_per_token": 1e-5,
++        "cache_creation_input_token_cost": 2.5e-6,
++        "cache_read_input_token_cost": 1e-7,
++        "provider_specific_entry": {
++            "fast": 2
++        }
++    },
++    "gpt-6.2-astra": {
++        "input_cost_per_token": 8e-6,
++        "output_cost_per_token": 4e-5,
++        "cache_creation_input_token_cost": 1e-5,
++        "cache_read_input_token_cost": 4e-7,
++        "provider_specific_entry": {
++            "fast": 2
++        }
++    },
++    "gpt-6.1-sol": {
++        "input_cost_per_token": 2e-6,
++        "output_cost_per_token": 1e-5,
++        "cache_creation_input_token_cost": 2.5e-6,
++        "cache_read_input_token_cost": 1e-7,
++        "provider_specific_entry": {
++            "fast": 2
++        }
++    },
++    "gpt-6.1-terra": {
++        "input_cost_per_token": 1e-6,
++        "output_cost_per_token": 5e-6,
++        "cache_creation_input_token_cost": 1.25e-6,
++        "cache_read_input_token_cost": 5e-8,
++        "provider_specific_entry": {
++            "fast": 2
++        }
++    },
++    "claude-opus-5-6": {
++        "input_cost_per_token": 4e-6,
++        "output_cost_per_token": 2e-5,
++        "cache_creation_input_token_cost": 5e-6,
++        "cache_read_input_token_cost": 2e-7,
++        "provider_specific_entry": {
++            "fast": 2
++        }
++    },
++    "claude-sonnet-5-6": {
++        "input_cost_per_token": 2e-6,
++        "output_cost_per_token": 1e-5,
++        "cache_creation_input_token_cost": 2.5e-6,
++        "cache_read_input_token_cost": 1e-7
++    },
++    "claude-sonnet-5-5": {
++        "input_cost_per_token": 2e-6,
++        "output_cost_per_token": 1e-5,
++        "cache_creation_input_token_cost": 2.5e-6,
++        "cache_read_input_token_cost": 1e-7
++    },
++    "claude-fable-5-2": {
++        "input_cost_per_token": 8e-6,
++        "output_cost_per_token": 4e-5,
++        "cache_creation_input_token_cost": 1e-5,
++        "cache_read_input_token_cost": 2e-7,
++        "provider_specific_entry": {
++            "fast": 2
++        }
++    },
++    "claude-mythos-5-2": {
++        "input_cost_per_token": 8e-6,
++        "output_cost_per_token": 4e-5,
++        "cache_creation_input_token_cost": 1e-5,
++        "cache_read_input_token_cost": 2e-7,
++        "provider_specific_entry": {
++            "fast": 2
++        }
++    },
++    "claude-haiku-5-5": {
++        "input_cost_per_token": 1e-7,
++        "output_cost_per_token": 5e-7,
++        "cache_creation_input_token_cost": 1.25e-7,
++        "cache_read_input_token_cost": 1e-8
++    },
++    "glm-5.4": {
++        "input_cost_per_token": 1.4e-6,
++        "output_cost_per_token": 4.4e-6,
++        "cache_read_input_token_cost": 2.6e-7
++    },
++    "MiniMax-M4": {
++        "input_cost_per_token": 8e-7,
++        "output_cost_per_token": 3.1e-6,
++        "cache_read_input_token_cost": 5e-8
++    },
++    "MiniMax-M4-Highspeed": {
++        "input_cost_per_token": 1.6e-6,
++        "output_cost_per_token": 6.2e-6,
++        "cache_read_input_token_cost": 1e-7
++    },
++    "MiniMax-M3.1-Flash": {
++        "input_cost_per_token": 1.5e-7,
++        "output_cost_per_token": 6e-7,
++        "cache_read_input_token_cost": 1.5e-8
++    },
+     "gpt-6.3-astra": {
+         "input_cost_per_token": 0.000008,
+         "output_cost_per_token": 0.00004,
+diff --git a/rust/adapters/codebuff/src/parser.rs b/rust/adapters/codebuff/src/parser.rs
+index 1afa1fa69731240326c3413c16dc210afbc3b2d8..d89305de123e781f271567c42895c402085c7128 100644
+--- a/rust/adapters/codebuff/src/parser.rs
++++ b/rust/adapters/codebuff/src/parser.rs
+@@ -440,6 +440,7 @@ pub(super) fn missing_codebuff_pricing(
+         &entry.model,
+         candidates,
+         crate::total_usage_tokens(usage),
++        usage.cache_creation_token_count(),
+         Some(pricing),
+     )
+ }
+diff --git a/rust/adapters/droid/src/parser.rs b/rust/adapters/droid/src/parser.rs
+index 796e503127872fc54db40ed40df5ba7dec7a0934..a450d961bc1471de1300ee9dff56f9cea7ed372c 100644
+--- a/rust/adapters/droid/src/parser.rs
++++ b/rust/adapters/droid/src/parser.rs
+@@ -170,6 +170,7 @@ pub(super) fn missing_droid_pricing(entry: &DroidEntry, pricing: &PricingMap) ->
+         &entry.model,
+         droid_model_candidates(entry),
+         crate::total_usage_tokens(usage),
++        usage.cache_creation_token_count(),
+         Some(pricing),
+     )
+ }
+diff --git a/rust/adapters/gemini/src/parser.rs b/rust/adapters/gemini/src/parser.rs
+index dae787f8ffdc90186e7f65a8e1c82d3aa0a8a8b4..3fc0353e968f2596130b05801ab105036eab9ce5 100644
+--- a/rust/adapters/gemini/src/parser.rs
++++ b/rust/adapters/gemini/src/parser.rs
+@@ -531,6 +531,7 @@ fn missing_gemini_pricing(
+         model,
+         model_candidates(model),
+         crate::total_usage_tokens(usage),
++        usage.cache_creation_token_count(),
+         Some(pricing),
+     )
+ }
+diff --git a/rust/adapters/goose/src/parser.rs b/rust/adapters/goose/src/parser.rs
+index e9ce72d0df0317fd81485bba2532608cd6a08629..adfbe7c7f7a6bdfe5d42f76b43bff37b594cffd8 100644
+--- a/rust/adapters/goose/src/parser.rs
++++ b/rust/adapters/goose/src/parser.rs
+@@ -217,6 +217,7 @@ fn missing_goose_pricing(
+         model,
+         candidates,
+         crate::total_usage_tokens(cost_usage),
++        cost_usage.cache_creation_token_count(),
+         Some(pricing),
+     )
+ }
+diff --git a/rust/adapters/grok/src/parser.rs b/rust/adapters/grok/src/parser.rs
+index f5ef7b0e0827d75b7791e50937bca196a6ed9df0..b21a2d4977b6de93ea32567db4b267d9ad561ae8 100644
+--- a/rust/adapters/grok/src/parser.rs
++++ b/rust/adapters/grok/src/parser.rs
+@@ -508,6 +508,7 @@ fn missing_grok_pricing(
+         raw_model,
+         pricing_candidates(raw_model),
+         total_usage_tokens(usage),
++        usage.cache_creation_token_count(),
+         Some(pricing),
+     )
+ }
+diff --git a/rust/adapters/hermes/src/parser.rs b/rust/adapters/hermes/src/parser.rs
+index 0176a6e89e80355a076e268f7debc30508e842e3..d2ea4ed02fea971c8f53986ad48dbdd48e460eda 100644
+--- a/rust/adapters/hermes/src/parser.rs
++++ b/rust/adapters/hermes/src/parser.rs
+@@ -214,6 +214,7 @@ fn missing_hermes_pricing(entry: &HermesEntry, pricing: &PricingMap) -> Option<S
+         &entry.model,
+         model_candidates(entry),
+         crate::total_usage_tokens(usage),
++        usage.cache_creation_token_count(),
+         Some(pricing),
+     )
+ }
+diff --git a/rust/adapters/kilo/src/parser.rs b/rust/adapters/kilo/src/parser.rs
+index dffc724d87fd58f821a4cbc056ee718c11a321de..921257eb32b552f7c1bade1dc18113b67c62f276 100644
+--- a/rust/adapters/kilo/src/parser.rs
++++ b/rust/adapters/kilo/src/parser.rs
+@@ -234,6 +234,7 @@ fn missing_kilo_pricing(
+         model,
+         model_candidates(model, provider),
+         crate::total_usage_tokens(data.message.usage),
++        data.message.usage.cache_creation_token_count(),
+         Some(pricing),
+     )
+ }
+diff --git a/rust/adapters/kimi/src/parser.rs b/rust/adapters/kimi/src/parser.rs
+index a7bcb94f0b00c8e047d09bf856868bd6bb439100..42f7b13c25dcb6e48bec05bd19a594dd9d8ea8ce 100644
+--- a/rust/adapters/kimi/src/parser.rs
++++ b/rust/adapters/kimi/src/parser.rs
+@@ -407,6 +407,7 @@ fn missing_kimi_pricing(
+         &entry.model,
+         model_candidates(entry),
+         crate::total_usage_tokens(usage).saturating_add(entry.extra_total_tokens),
++        usage.cache_creation_token_count(),
+         Some(pricing),
+     )
+ }
+diff --git a/rust/adapters/opencode/src/parser.rs b/rust/adapters/opencode/src/parser.rs
+index 665cf552ecb879d980aeed144918fdf19c31ec11..49093b55374c8ac0d0fcb7e8013cdb004a62f57c 100644
+--- a/rust/adapters/opencode/src/parser.rs
++++ b/rust/adapters/opencode/src/parser.rs
+@@ -195,6 +195,7 @@ fn missing_open_code_pricing(
+         model,
+         open_code_model_candidates(model, provider),
+         crate::total_usage_tokens(usage),
++        usage.cache_creation_token_count(),
+         pricing,
+     )
+ }
+diff --git a/rust/adapters/qwen/src/parser.rs b/rust/adapters/qwen/src/parser.rs
+index 1ea9b2b63587f675e06ca61978cb0876369b262a..94e7df894350a5c90c6f06f4ae4c986f606456be 100644
+--- a/rust/adapters/qwen/src/parser.rs
++++ b/rust/adapters/qwen/src/parser.rs
+@@ -244,6 +244,7 @@ fn missing_qwen_pricing(
+         model,
+         qwen_model_candidates(model),
+         crate::total_usage_tokens(usage),
++        usage.cache_creation_token_count(),
+         pricing,
+     )
+ }
+diff --git a/rust/crates/ccusage-core/src/cost.rs b/rust/crates/ccusage-core/src/cost.rs
+index 697b61a44d5eb1fe8cba60d94afac1feb859d74d..fc3787b451585c1e45adf4114b48abce46d72b6b 100644
+--- a/rust/crates/ccusage-core/src/cost.rs
++++ b/rust/crates/ccusage-core/src/cost.rs
+@@ -42,6 +42,11 @@ pub fn missing_pricing_model_for_usage(
+     if mode == CostMode::Display || (mode == CostMode::Auto && cost_usd.is_some()) {
+         return None;
+     }
++    if let Some(model) = model
++        && missing_write_price(model, usage.cache_creation_token_count())
++    {
++        return Some(model.to_owned());
++    }
+     missing_pricing_model_for_token_total(model, crate::total_usage_tokens(usage), pricing)
+ }
+ 
+@@ -61,10 +66,21 @@ pub fn missing_pricing_model_for_token_total(
+         .then(|| crate::model_aliases::resolve_model_name(model).into_owned())
+ }
+ 
++// CAM 0009. Only input, output and read rates are published for these ids.
++// Do not apply the generic Anthropic cache-write fallback to a different API.
++fn missing_write_price(model: &str, writes: u64) -> bool {
++    writes > 0
++        && matches!(
++            model,
++            "glm-5.4" | "MiniMax-M4" | "MiniMax-M4-Highspeed" | "MiniMax-M3.1-Flash"
++        )
++}
++
+ pub fn missing_pricing_model_for_candidates(
+     model: &str,
+     candidates: impl IntoIterator<Item = String>,
+     total_tokens: u64,
++    cache_writes: u64,
+     pricing: Option<&PricingMap>,
+ ) -> Option<String> {
+     if total_tokens == 0 {
+@@ -73,7 +89,8 @@ pub fn missing_pricing_model_for_candidates(
+     let pricing = pricing?;
+     candidates
+         .into_iter()
+-        .all(|candidate| pricing.find(&candidate).is_none())
++        .find(|candidate| pricing.find(candidate).is_some())
++        .is_none_or(|candidate| missing_write_price(&candidate, cache_writes))
+         .then(|| crate::model_aliases::resolve_model_name(model).into_owned())
+ }
+ 
+@@ -88,6 +105,12 @@ fn calculate_cost_from_tokens(
+     let Some(pricing) = pricing.and_then(|pricing| pricing.find(model)) else {
+         return 0.0;
+     };
++    let mut usage = usage;
++    if missing_write_price(model, usage.cache_creation_token_count()) {
++        // Keep the priced parts in the subtotal. The raw usage is unchanged.
++        usage.cache_creation_input_tokens = 0;
++        usage.cache_creation = None;
++    }
+     let multiplier = if matches!(usage.speed, Some(Speed::Fast)) {
+         pricing.fast_multiplier
+     } else {
+@@ -218,6 +241,70 @@ mod tests {
+         pricing
+     }
+ 
++    #[test]
++    fn cam_haiku_boundary_includes_reads_and_both_write_durations() {
++        let map = PricingMap::load_embedded();
++        let cost = |input_tokens| {
++            calculate_cost_for_usage(
++                Some("claude-haiku-5-5"),
++                TokenUsageRaw {
++                    input_tokens,
++                    output_tokens: 1,
++                    cache_read_input_tokens: 1,
++                    cache_creation: Some(CacheCreationRaw {
++                        ephemeral_5m_input_tokens: 1,
++                        ephemeral_1h_input_tokens: 1,
++                    }),
++                    ..TokenUsageRaw::default()
++                },
++                None,
++                CostMode::Auto,
++                Some(&map),
++            ) * 1e6
++        };
++        assert!((cost(99_997) - 10_000.535).abs() < 1e-9);
++        assert!((cost(99_998) - 50_003.175).abs() < 1e-9);
++    }
++
++    #[test]
++    fn cam_unquoted_writes_preserve_other_rates_and_report_missing() {
++        let map = PricingMap::load_embedded();
++        let model = "glm-5.4";
++        let usage = TokenUsageRaw {
++            input_tokens: 100,
++            output_tokens: 10,
++            cache_read_input_tokens: 50,
++            cache_creation_input_tokens: 200,
++            ..TokenUsageRaw::default()
++        };
++        let cost = calculate_cost_for_usage(Some(model), usage, None, CostMode::Auto, Some(&map));
++        assert!((cost * 1e6 - 197.0).abs() < 1e-9);
++        let missing = |explicit| {
++            super::missing_pricing_model_for_usage(
++                Some(model),
++                usage,
++                explicit,
++                CostMode::Auto,
++                Some(&map),
++            )
++        };
++        assert_eq!(missing(None).as_deref(), Some(model));
++        assert!(missing(Some(0.0)).is_none());
++        for writes in [0, 200] {
++            assert_eq!(
++                super::missing_pricing_model_for_candidates(
++                    model,
++                    ["unknown-model".to_string(), model.to_string()],
++                    160 + writes,
++                    writes,
++                    Some(&map),
++                )
++                .is_some(),
++                writes > 0
++            );
++        }
++    }
++
+     #[test]
+     fn prices_cache_creation_breakdown_by_duration() {
+         let usage = TokenUsageRaw {
+diff --git a/rust/crates/ccusage-core/src/models-dev-pricing.json b/rust/crates/ccusage-core/src/models-dev-pricing.json
+index 1b5a5b60b2836eb5764b386106abeb751cfbc37c..26948256570b185e003e0df4f607b9c8cc608f73 100644
+--- a/rust/crates/ccusage-core/src/models-dev-pricing.json
++++ b/rust/crates/ccusage-core/src/models-dev-pricing.json
+@@ -1,4 +1,172 @@
+ {
++	"gpt-6.2-sol": {
++		"cost": {
++			"cache_read": 0.1,
++			"cache_write": 2.5,
++			"input": 2,
++			"output": 10,
++			"tiers": [
++				{
++					"cache_read": 0.2,
++					"cache_write": 5.0,
++					"input": 4,
++					"output": 15.0,
++					"tier": {
++						"size": 272000,
++						"type": "context"
++					}
++				}
++			]
++		}
++	},
++	"gpt-6.2-astra": {
++		"cost": {
++			"cache_read": 0.4,
++			"cache_write": 10,
++			"input": 8,
++			"output": 40,
++			"tiers": [
++				{
++					"cache_read": 0.8,
++					"cache_write": 20,
++					"input": 16,
++					"output": 60.0,
++					"tier": {
++						"size": 272000,
++						"type": "context"
++					}
++				}
++			]
++		}
++	},
++	"gpt-6.1-sol": {
++		"cost": {
++			"cache_read": 0.1,
++			"cache_write": 2.5,
++			"input": 2,
++			"output": 10,
++			"tiers": [
++				{
++					"cache_read": 0.2,
++					"cache_write": 5.0,
++					"input": 4,
++					"output": 15.0,
++					"tier": {
++						"size": 272000,
++						"type": "context"
++					}
++				}
++			]
++		}
++	},
++	"gpt-6.1-terra": {
++		"cost": {
++			"cache_read": 0.05,
++			"cache_write": 1.25,
++			"input": 1,
++			"output": 5,
++			"tiers": [
++				{
++					"cache_read": 0.1,
++					"cache_write": 2.5,
++					"input": 2,
++					"output": 7.5,
++					"tier": {
++						"size": 272000,
++						"type": "context"
++					}
++				}
++			]
++		}
++	},
++	"claude-opus-5-6": {
++		"cost": {
++			"cache_read": 0.2,
++			"cache_write": 5,
++			"input": 4,
++			"output": 20
++		}
++	},
++	"claude-sonnet-5-6": {
++		"cost": {
++			"cache_read": 0.1,
++			"cache_write": 2.5,
++			"input": 2,
++			"output": 10
++		}
++	},
++	"claude-sonnet-5-5": {
++		"cost": {
++			"cache_read": 0.1,
++			"cache_write": 2.5,
++			"input": 2,
++			"output": 10
++		}
++	},
++	"claude-fable-5-2": {
++		"cost": {
++			"cache_read": 0.2,
++			"cache_write": 10,
++			"input": 8,
++			"output": 40
++		}
++	},
++	"claude-mythos-5-2": {
++		"cost": {
++			"cache_read": 0.2,
++			"cache_write": 10,
++			"input": 8,
++			"output": 40
++		}
++	},
++	"claude-haiku-5-5": {
++		"cost": {
++			"cache_read": 0.01,
++			"cache_write": 0.125,
++			"input": 0.1,
++			"output": 0.5,
++			"tiers": [
++				{
++					"cache_read": 0.05,
++					"cache_write": 0.625,
++					"input": 0.5,
++					"output": 2.5,
++					"tier": {
++						"size": 100000,
++						"type": "context"
++					}
++				}
++			]
++		}
++	},
++	"glm-5.4": {
++		"cost": {
++			"cache_read": 0.26,
++			"input": 1.4,
++			"output": 4.4
++		}
++	},
++	"MiniMax-M4": {
++		"cost": {
++			"cache_read": 0.05,
++			"input": 0.8,
++			"output": 3.1
++		}
++	},
++	"MiniMax-M4-Highspeed": {
++		"cost": {
++			"cache_read": 0.1,
++			"input": 1.6,
++			"output": 6.2
++		}
++	},
++	"MiniMax-M3.1-Flash": {
++		"cost": {
++			"cache_read": 0.015,
++			"input": 0.15,
++			"output": 0.6
++		}
++	},
+ 	"gemini-4-carbon": {
+ 		"cost": {
+ 			"cache_read": 0.2,
+diff --git a/rust/crates/ccusage-core/src/pricing.rs b/rust/crates/ccusage-core/src/pricing.rs
+index 8fe033e7d36728094ff873ac74e05cd384532765..f58d842b6465ef382f2eeaeb58459e49fdcd166f 100644
+--- a/rust/crates/ccusage-core/src/pricing.rs
++++ b/rust/crates/ccusage-core/src/pricing.rs
+@@ -1944,6 +1944,27 @@ fn models_dev_entry_has_required_cost(value: &Value) -> bool {
+ 
+ /// Matches pricing keys across provider/model aliases while preserving version boundaries.
+ fn pricing_key_matches(candidate: &str, model: &str, normalized_model: &str) -> bool {
++    // CAM 0009. Only exact ids have a verified price and aggregation threshold.
++    // The upstream exactOnly option still accepts other punctuation spellings.
++    if matches!(
++        candidate,
++        "gpt-6.2-sol"
++            | "gpt-6.2-astra"
++            | "gpt-6.1-sol"
++            | "gpt-6.1-terra"
++            | "claude-opus-5-6"
++            | "claude-sonnet-5-6"
++            | "claude-sonnet-5-5"
++            | "claude-fable-5-2"
++            | "claude-mythos-5-2"
++            | "claude-haiku-5-5"
++            | "glm-5.4"
++            | "MiniMax-M4"
++            | "MiniMax-M4-Highspeed"
++            | "MiniMax-M3.1-Flash"
++    ) {
++        return false;
++    }
+     if contains_pricing_key(model, candidate) || contains_pricing_key(candidate, model) {
+         return true;
+     }
+@@ -2176,6 +2197,97 @@ mod tests {
+     use ccusage_test_support::fs_fixture;
+     use std::sync::atomic::{AtomicUsize, Ordering};
+ 
++    #[test]
++    fn cam_verified_prices_match_the_aggregation_thresholds() {
++        let map = PricingMap::load_embedded();
++        for (model, input, output, write, read, fast, tier) in [
++            ("gpt-6.2-sol", 2.0, 10.0, 2.5, 0.10, 2.0, Some(272_000)),
++            ("gpt-6.2-astra", 8.0, 40.0, 10.0, 0.40, 2.0, Some(272_000)),
++            ("gpt-6.1-sol", 2.0, 10.0, 2.5, 0.10, 2.0, Some(272_000)),
++            ("gpt-6.1-terra", 1.0, 5.0, 1.25, 0.05, 2.0, Some(272_000)),
++            ("claude-opus-5-6", 4.0, 20.0, 5.0, 0.20, 2.0, None),
++            ("claude-sonnet-5-6", 2.0, 10.0, 2.5, 0.10, 1.0, None),
++            ("claude-sonnet-5-5", 2.0, 10.0, 2.5, 0.10, 1.0, None),
++            ("claude-fable-5-2", 8.0, 40.0, 10.0, 0.20, 2.0, None),
++            ("claude-mythos-5-2", 8.0, 40.0, 10.0, 0.20, 2.0, None),
++            ("claude-haiku-5-5", 0.1, 0.5, 0.125, 0.01, 1.0, Some(100_000)),
++        ] {
++            let rate = map.find(model).unwrap();
++            let check = |per_token: f64, per_million: f64| {
++                assert!((per_token * 1e6 - per_million).abs() < 1e-9, "{model}");
++            };
++            check(rate.input, input);
++            check(rate.output, output);
++            check(rate.cache_create, write);
++            check(rate.cache_read, read);
++            assert_eq!(rate.fast_multiplier, fast);
++            assert_eq!(rate.long_context_threshold, tier);
++            if let Some(boundary) = tier {
++                assert_eq!(long_context_split_threshold(model), boundary);
++                let (i, o) = if boundary == 100_000 {
++                    (5.0, 5.0)
++                } else {
++                    (2.0, 1.5)
++                };
++                check(rate.input_above_200k.unwrap(), input * i);
++                check(rate.output_above_200k.unwrap(), output * o);
++                check(rate.cache_create_above_200k.unwrap(), write * i);
++                check(rate.cache_read_above_200k.unwrap(), read * i);
++            }
++        }
++    }
++
++    #[test]
++    fn cam_direct_api_rates_without_a_cache_write_price() {
++        let map = PricingMap::load_embedded();
++        for (model, input, output, read) in [
++            ("glm-5.4", 1.4, 4.4, 0.26),
++            ("MiniMax-M4", 0.8, 3.1, 0.05),
++            ("MiniMax-M4-Highspeed", 1.6, 6.2, 0.1),
++            ("MiniMax-M3.1-Flash", 0.15, 0.60, 0.015),
++        ] {
++            let rate = map.find(model).unwrap();
++            assert!((rate.input * 1e6 - input).abs() < 1e-9);
++            assert!((rate.output * 1e6 - output).abs() < 1e-9);
++            assert!((rate.cache_read * 1e6 - read).abs() < 1e-9);
++            assert!(rate.cache_read_explicit);
++            assert!(!rate.cache_create_explicit);
++        }
++    }
++
++    #[test]
++    fn cam_unverified_names_do_not_inherit_supplement_prices() {
++        let map = PricingMap::load_embedded();
++        for model in [
++            "gpt-6.2-sol",
++            "gpt-6.2-astra",
++            "gpt-6.1-sol",
++            "gpt-6.1-terra",
++            "claude-opus-5-6",
++            "claude-sonnet-5-6",
++            "claude-sonnet-5-5",
++            "claude-fable-5-2",
++            "claude-mythos-5-2",
++            "claude-haiku-5-5",
++            "glm-5.4",
++            "MiniMax-M4",
++            "MiniMax-M4-Highspeed",
++            "MiniMax-M3.1-Flash",
++        ] {
++            for suffix in ["-preview", "-fast", ":fast", "@eu", "-ultrafast", "-pro"] {
++                let name = format!("{model}{suffix}");
++                assert!(map.find(&name).is_none(), "{name}");
++            }
++        }
++        for model in [
++            "gpt-6-2-sol",
++            "gpt-6.2-astra-healthcare",
++            "gpt-6.1-terra-latest",
++        ] {
++            assert!(map.find(model).is_none(), "{model}");
++        }
++    }
++
+     #[test]
+     fn loads_embedded_claude_pricing() {
+         let pricing = PricingMap::load_embedded();
