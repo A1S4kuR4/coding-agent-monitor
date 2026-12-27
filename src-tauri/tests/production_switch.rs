@@ -289,11 +289,6 @@ fn production_refresh_reports_claude_desktop_local_agent_sessions() {
     // The Claude Code CLI, so the two Claude-shaped sources can be told apart.
     let cli_projects = root.join("claude-config/projects/cam");
     std::fs::create_dir_all(&cli_projects).expect("mkdir claude fixture");
-    std::fs::write(
-        cli_projects.join("session-a.jsonl"),
-        claude_line("cli-1", 100, 50, 10),
-    )
-    .expect("write claude fixture");
     env.set("CLAUDE_CONFIG_DIR", &root.join("claude-config"));
 
     // Claude Desktop: one local agent-mode session in the application-data
@@ -302,11 +297,6 @@ fn production_refresh_reports_claude_desktop_local_agent_sessions() {
         .join("app-data/Claude-3p/local-agent-mode-sessions/account/workspace/local_abc")
         .join(".claude/projects/cam");
     std::fs::create_dir_all(&desktop_projects).expect("mkdir desktop fixture");
-    std::fs::write(
-        desktop_projects.join("session-b.jsonl"),
-        claude_line("desktop-1", 200, 30, 40),
-    )
-    .expect("write desktop fixture");
 
     // Decoys discovery must not count as sessions: a `Claude`-prefixed
     // application-data directory with no session store, and Claude Code's own
@@ -321,45 +311,63 @@ fn production_refresh_reports_claude_desktop_local_agent_sessions() {
     std::fs::create_dir_all(root.join("app-data/Claude")).expect("mkdir decoy dir");
     env.set("LOCALAPPDATA", &root.join("app-data"));
 
-    let summary = collect_usage().expect("desktop refresh must succeed");
+    for spaced_cli in [true, false] {
+        let space = |line: String| line.replace("\"usage\":", "\"usage\" : \t");
+        let cli = claude_line("cli-1", 100, 50, 10);
+        let desktop = claude_line("desktop-1", 200, 30, 40);
+        std::fs::write(
+            cli_projects.join("session-a.jsonl"),
+            if spaced_cli { space(cli) } else { cli },
+        )
+        .unwrap();
+        std::fs::write(
+            desktop_projects.join("session-b.jsonl"),
+            if spaced_cli { desktop } else { space(desktop) },
+        )
+        .unwrap();
+        coding_agent_monitor_lib::collector::worker_runner::clear_snapshot_result_cache_for_tests();
+        let summary = collect_usage().expect("desktop refresh must succeed");
 
-    let day_usage = summary
-        .last7_days
-        .iter()
-        .find(|candidate| candidate.date == day)
-        .expect("the fixture day must be in the window");
-    let day_agent = |id: &str| {
-        day_usage
-            .agents
+        let day_usage = summary
+            .last7_days
             .iter()
-            .find(|agent| agent.id == id)
-            .unwrap_or_else(|| panic!("{id} must be reported for {day}: {day_usage:?}"))
-    };
+            .find(|candidate| candidate.date == day)
+            .expect("the fixture day must be in the window");
+        let day_agent = |id: &str| {
+            day_usage
+                .agents
+                .iter()
+                .find(|agent| agent.id == id)
+                .unwrap_or_else(|| panic!("{id} must be reported for {day}: {day_usage:?}"))
+        };
 
-    // Its own agent, not folded into Claude Code: the two are separate products
-    // with separate data, and merging them would misattribute the spend.
-    let desktop = day_agent("claude-desktop");
-    assert_eq!(
-        desktop.tokens, 270,
-        "desktop session tokens, counted exactly once"
-    );
-    assert_eq!(desktop.display_name, "Claude Desktop");
-    assert_eq!(
-        day_agent("claude").tokens,
-        160,
-        "the CLI's own data must be unaffected by the desktop load"
-    );
-    let agent_ids: HashSet<&str> = summary
-        .last7_days
-        .iter()
-        .flat_map(|d| d.agents.iter().map(|a| a.id.as_str()))
-        .collect();
-    assert_eq!(
-        agent_ids,
-        HashSet::from(["claude", "claude-desktop"]),
-        "the decoy transcripts must not appear under any agent"
-    );
+        // Its own agent, not folded into Claude Code: the two are separate products
+        // with separate data, and merging them would misattribute the spend.
+        let desktop = day_agent("claude-desktop");
+        assert_eq!(
+            desktop.tokens, 270,
+            "desktop session tokens, counted exactly once"
+        );
+        assert_eq!(desktop.display_name, "Claude Desktop");
+        assert_eq!(
+            day_agent("claude").tokens,
+            160,
+            "the CLI's own data must be unaffected by the desktop load"
+        );
+        let agent_ids: HashSet<&str> = summary
+            .last7_days
+            .iter()
+            .flat_map(|d| d.agents.iter().map(|a| a.id.as_str()))
+            .collect();
+        assert_eq!(
+            agent_ids,
+            HashSet::from(["claude", "claude-desktop"]),
+            "the decoy transcripts must not appear under any agent"
+        );
 
+        assert_eq!(day_usage.total_tokens, 430);
+        assert_eq!(day_usage.estimated_cost_usd, Some(0.02));
+    }
     std::fs::remove_dir_all(&root).ok();
 }
 

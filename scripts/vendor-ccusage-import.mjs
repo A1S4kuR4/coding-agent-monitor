@@ -21,7 +21,7 @@
 //      refresh's fixed-rate test expectation;
 //   5. fetch pinned pricing refreshes and merge them over the v20.0.20
 //      snapshots, retaining keys removed upstream for historical records,
-//      then apply the reviewed CAM price supplement (0004);
+//      then apply the price supplement (0004) and Claude JSONL fix (0005);
 //   6. copy the committed PATCHES.md (never regenerated here) and write
 //      UPSTREAM.toml / pricing-manifest.json / MANIFEST.sha256;
 //   7. byte-compare every staged file against the committed vendor blobs —
@@ -120,6 +120,7 @@ function mergePricingSnapshot(previous, current, indentation) {
 // patch; 0003 updates one price-sensitive test for the separately pinned data.
 const CAM_PATCHES = ["0002-cam-downstream-v20.0.20.patch", "0003-pricing-refresh-test.patch"];
 const PRICING_PATCH = "0004-astra-gemini-pricing.patch";
+const CLAUDE_PATCH = "0005-claude-jsonl-whitespace.patch";
 const REFERENCE_PATCHES = ["0001-antigravity-c58c1b3.patch"];
 
 // v20.0.20 archive digests observed during the 2026-08-29 import. GitHub
@@ -167,6 +168,23 @@ function git(cwd, ...args) {
 
 function sha512(buffer) {
 	return createHash("sha512").update(buffer).digest("hex");
+}
+
+// A truncated download can still exit successfully. Never merge a response
+// unless it matches the original pin. Each retry starts with a fresh buffer.
+function fetchPinnedPriceFile(url, expected) {
+	for (let attempt = 1; attempt <= 3; attempt++) {
+		try {
+			const bytes = execFileSync("curl", ["-fsSL", "--max-time", "90", "-o", "-", url], {
+				maxBuffer: 64 * 1024 * 1024,
+			});
+			if (sha256(bytes) === expected) return bytes;
+			throw new Error(`price file SHA-256 mismatch: ${url} (${bytes.length} bytes)`);
+		} catch (error) {
+			if (attempt === 3) throw error;
+			console.warn(`Retrying pinned download: ${error.message}`);
+		}
+	}
 }
 
 function sha256(buffer) {
@@ -377,30 +395,16 @@ function main() {
 
 	// 4. LiteLLM pricing snapshot at the pinned commit.
 	const litellmUrl = `${BASELINE.litellm.repo}/raw/${BASELINE.litellm.commit}/${BASELINE.litellm.file}`;
-	const pricingBuffer = execFileSync("curl", ["-sL", "-o", "-", litellmUrl], { maxBuffer: 64 * 1024 * 1024 });
-	if (sha256(pricingBuffer) !== BASELINE.litellm.sha256) {
-		throw new Error(
-			`LiteLLM pricing SHA-256 mismatch: got ${sha256(pricingBuffer)}, expected ${BASELINE.litellm.sha256}`,
-		);
-	}
+	const pricingBuffer = fetchPinnedPriceFile(litellmUrl, BASELINE.litellm.sha256);
 	const litellmRefreshUrl = `${BASELINE.litellm.repo}/raw/${PRICING_REFRESH.litellm.commit}/${BASELINE.litellm.file}`;
-	const litellmRefreshBuffer = execFileSync("curl", ["-sL", "-o", "-", litellmRefreshUrl], { maxBuffer: 64 * 1024 * 1024 });
-	if (sha256(litellmRefreshBuffer) !== PRICING_REFRESH.litellm.sha256) {
-		throw new Error("refreshed LiteLLM pricing SHA-256 mismatch");
-	}
+	const litellmRefreshBuffer = fetchPinnedPriceFile(litellmRefreshUrl, PRICING_REFRESH.litellm.sha256);
 	const mergedLitellm = mergePricingSnapshot(pricingBuffer, litellmRefreshBuffer, "    ");
 	fs.writeFileSync(path.join(staging, "pricing", "litellm-pricing.json"), mergedLitellm.buffer);
 
 	const modelsDevRefreshBase = `${BASELINE.upstream.repo}/raw/${PRICING_REFRESH.modelsDev.commit}/rust/crates/ccusage-core/src`;
 	const modelsDevRefreshUrl = `${modelsDevRefreshBase}/models-dev-pricing.json`;
-	const modelsDevRefreshBuffer = execFileSync("curl", ["-sL", "-o", "-", modelsDevRefreshUrl], { maxBuffer: 64 * 1024 * 1024 });
-	if (sha256(modelsDevRefreshBuffer) !== PRICING_REFRESH.modelsDev.sha256) {
-		throw new Error("refreshed models.dev pricing SHA-256 mismatch");
-	}
-	const rulesBuffer = execFileSync("curl", ["-sL", "-o", "-", `${modelsDevRefreshBase}/models-dev-catalog-rules.json`], { maxBuffer: 64 * 1024 * 1024 });
-	if (sha256(rulesBuffer) !== PRICING_REFRESH.modelsDev.rulesSha256) {
-		throw new Error("refreshed models.dev catalog rules SHA-256 mismatch");
-	}
+	const modelsDevRefreshBuffer = fetchPinnedPriceFile(modelsDevRefreshUrl, PRICING_REFRESH.modelsDev.sha256);
+	const rulesBuffer = fetchPinnedPriceFile(`${modelsDevRefreshBase}/models-dev-catalog-rules.json`, PRICING_REFRESH.modelsDev.rulesSha256);
 	const modelsDevPath = path.join(staging, "rust", "crates", "ccusage-core", "src", "models-dev-pricing.json");
 	const mergedModelsDev = mergePricingSnapshot(fs.readFileSync(modelsDevPath), modelsDevRefreshBuffer, "\t");
 	fs.writeFileSync(modelsDevPath, mergedModelsDev.buffer);
@@ -409,6 +413,7 @@ function main() {
 	// Apply the additive rate patch after both merges. Its context and the
 	// final table digests are checked independently of the upstream pins.
 	applyPatch(PRICING_PATCH);
+	applyPatch(CLAUDE_PATCH);
 	fs.rmSync(path.join(staging, ".git"), { recursive: true, force: true });
 	const litellmBuffer = fs.readFileSync(path.join(staging, "pricing", "litellm-pricing.json"));
 

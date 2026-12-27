@@ -20,6 +20,7 @@ use crate::{
 
 use super::{
     advisor_usages_from_line, chunk_file_indexes_by_size, has_unsupported_null_field,
+    has_usage_object,
     is_semver_prefix,
     paths::{claude_paths, extract_project, usage_files},
     usage_dedupe_hash,
@@ -253,9 +254,9 @@ fn read_daily_usage_file(
         return loaded_file;
     };
 
-    let usage_marker = memmem::Finder::new(br#""usage":{"#);
+    let usage_key = memmem::Finder::new(br#""usage""#);
     for line in byte_lines(&content) {
-        if usage_marker.find(line).is_none() {
+        if !has_usage_object(line, &usage_key) {
             continue;
         }
         if has_unsupported_null_field(line) {

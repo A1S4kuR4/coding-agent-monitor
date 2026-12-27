@@ -250,9 +250,9 @@ fn read_usage_file(
         return loaded_file;
     };
 
-    let usage_marker = memmem::Finder::new(br#""usage":{"#);
+    let usage_key = memmem::Finder::new(br#""usage""#);
     for line in byte_lines(&content) {
-        if usage_marker.find(line).is_none() {
+        if !has_usage_object(line, &usage_key) {
             continue;
         }
         if has_unsupported_null_field(line) {
@@ -480,30 +480,28 @@ fn is_valid_usage_entry(data: &UsageEntry) -> bool {
     true
 }
 
+// CAM 0005: filter only for a potential object. Serde still checks its
+// position and shape. Never strip whitespace from a transcript's strings.
+fn has_usage_object(line: &[u8], key: &memmem::Finder<'_>) -> bool {
+    key.find_iter(line).any(|i| {
+        let tail = &line[i + key.needle().len()..];
+        tail.trim_ascii_start()
+            .strip_prefix(b":")
+            .is_some_and(|value| value.trim_ascii_start().starts_with(b"{"))
+    })
+}
+
 pub(crate) fn has_unsupported_null_field(line: &[u8]) -> bool {
-    let mut offset = 0;
-    while let Some(relative_index) = memmem::find(&line[offset..], b":null") {
-        let null_index = offset + relative_index;
-        let mut field_end = null_index.saturating_sub(1);
-        if line.get(field_end) != Some(&b'"') {
-            while field_end > 0 && line[field_end] != b'"' {
-                field_end -= 1;
-            }
-        }
-        if line.get(field_end) == Some(&b'"') {
-            let mut field_start = field_end.saturating_sub(1);
-            while field_start > 0 && line[field_start] != b'"' {
-                field_start -= 1;
-            }
-            if line.get(field_start) == Some(&b'"')
-                && is_unsupported_nullable_field(&line[field_start + 1..field_end])
-            {
-                return true;
-            }
-        }
-        offset = null_index + b":null".len();
-    }
-    false
+    memmem::find_iter(line, b"null").any(|i| {
+        let Some(key) = line[..i].trim_ascii_end().strip_suffix(b":") else {
+            return false;
+        };
+        let Some(key) = key.trim_ascii_end().strip_suffix(b"\"") else {
+            return false;
+        };
+        memchr::memrchr(b'"', key)
+            .is_some_and(|start| is_unsupported_nullable_field(&key[start + 1..]))
+    })
 }
 
 fn is_unsupported_nullable_field(field: &[u8]) -> bool {
@@ -666,6 +664,9 @@ mod tests {
     #[test]
     fn rejects_null_schema_fields_like_typescript_loader() {
         assert!(has_unsupported_null_field(
+            br#"{"message":{"model" : null,"usage" : {"input_tokens":0}}}"#
+        ));
+        assert!(has_unsupported_null_field(
             br#"{"message":{"usage":{"speed":null}}}"#
         ));
         assert!(has_unsupported_null_field(
@@ -681,6 +682,18 @@ mod tests {
         assert!(!has_unsupported_null_field(
             br#"{"message":{"content":null,"usage":{"input_tokens":0}}}"#
         ));
+    }
+
+    #[test]
+    fn reads_spaced_usage_without_treating_message_content_as_a_record() {
+        let fixture = fs_fixture!({
+            "projects/project-a/session-a/chat.jsonl": r#"{"message":{"content":"example \"usage\": {"}}
+{"timestamp":"2026-05-22T02:34:40.000Z","sessionId":"session-a","message":{"id":"m","model":"main","usage" : {"input_tokens":1,"output_tokens":2}},"requestId":"r","costUSD":1.23}"#,
+        });
+        let file = fixture.path("projects/project-a/session-a/chat.jsonl");
+        let loaded = read_usage_file(&file, None, CostMode::Auto, None);
+        assert_eq!(loaded.entries.len(), 1);
+        assert_eq!(loaded.entries[0].cost, 1.23);
     }
 
     #[test]
