@@ -3,6 +3,11 @@
 Status legend: `[x]` completed for the stated phase; `[ ]` was outstanding at
 the time of that record. Neither checkbox implies a current release gate PASS.
 
+> **v0.5.3 accuracy update for Windows 11 x64.** See the
+> [plan](V0.5.3_DEVELOPMENT_AND_ACCEPTANCE_PLAN.md),
+> [release notes](V0.5.3_RELEASE_NOTES.md) and
+> [verification](V0.5.3_RELEASE_VERIFICATION.md).
+>
 > **v0.5.2 was published for Windows 11 x64 on 2026-12-20 (UTC+8).**
 > This patch restores offline cost estimates for GPT-6.3 Astra and Gemini
 > Carbon, Neon, Hydrogen and Helium. Review the [pricing sources](PRICING_MAINTENANCE.md)
