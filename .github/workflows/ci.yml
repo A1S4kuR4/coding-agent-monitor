@@ -14,15 +14,17 @@ jobs:
     timeout-minutes: 30
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 10.33.0
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 20
+          node-version: 24
           cache: pnpm
 
       - name: Install JavaScript dependencies
@@ -44,7 +46,52 @@ jobs:
         run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
 
       - name: Rust lint
-        run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+        run: cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 
       - name: Rust tests
-        run: cargo test --manifest-path src-tauri/Cargo.toml
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+
+      # Report each audit even when a preceding check fails.
+      - name: Audit JavaScript dependencies including development tools
+        if: ${{ !cancelled() }}
+        run: pnpm audit --registry=https://registry.npmjs.org/
+
+      - name: Audit production JavaScript dependencies
+        if: ${{ !cancelled() }}
+        run: pnpm audit --prod --registry=https://registry.npmjs.org/
+
+      - name: Audit product and vendored Rust lockfiles
+        if: ${{ !cancelled() }}
+        working-directory: ${{ runner.temp }}
+        run: |
+          $version = '0.23.0'
+          $asset = "cargo-audit-x86_64-pc-windows-msvc-v$version"
+          $url = "https://github.com/rustsec/rustsec/releases/download/cargo-audit/v$version/$asset.zip"
+          Invoke-WebRequest -Uri $url -OutFile "$asset.zip"
+          $expected = 'aafeb61206730029601a72e669a12231f8674427e6248d02f6cb382cb36d56b4'
+          if ((Get-FileHash "$asset.zip" -Algorithm SHA256).Hash -ne $expected) {
+            throw 'cargo-audit SHA-256 mismatch'
+          }
+          Expand-Archive -LiteralPath "$asset.zip" -DestinationPath .
+
+          # Keep both results. A failed audit must not be masked by a later success.
+          $PSNativeCommandUseErrorActionPreference = $false
+          $failed = @()
+          foreach ($lock in 'src-tauri/Cargo.lock', 'src-tauri/vendor/ccusage/rust/Cargo.lock') {
+            Write-Host "::group::RustSec $lock"
+            # cargo-audit 0.23.0 can exit 0 with an incomplete crates.io yank check.
+            foreach ($attempt in 1, 2) {
+              $report = & "./$asset/cargo-audit.exe" audit --color never --db ./advisory-db --file "$env:GITHUB_WORKSPACE/$lock" 2>&1
+              $status = $LASTEXITCODE
+              $report | Write-Host
+              $incomplete = $report -match "couldn't (check if the package is yanked|(open|update) crates\.io index)"
+              if (!$incomplete -or $attempt -eq 2) { break }
+              Write-Warning 'Incomplete crates.io yank check. Retrying once.'
+              Start-Sleep -Seconds 2
+            }
+            if ($status -ne 0 -or $incomplete) { $failed += $lock }
+            git -C ./advisory-db log -1 --format="RustSec %H %cI"
+            if ($LASTEXITCODE -ne 0) { $failed += 'RustSec database' }
+            Write-Host '::endgroup::'
+          }
+          if ($failed) { throw "Audit failed for $($failed -join ', ')" }
