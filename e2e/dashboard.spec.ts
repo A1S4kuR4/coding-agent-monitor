@@ -1,7 +1,8 @@
 import { test, expect, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { e2eFixture } from "../src/e2e/fixture";
-import type { UsageCollectionState } from "../src/types/usage";
+import { historyFixture } from "./historyFixture";
+import type { DailyUsage, UsageCollectionState } from "../src/types/usage";
 
 // ---------------------------------------------------------------------------
 // Programmatic-only browser E2E for the dashboard. Runs against the real React
@@ -651,7 +652,7 @@ test.describe("statistics transparency (T02)", () => {
 
   test("a no-usage day shows N/A cost and local-check guidance, not a fake zero", async ({ page }) => {
     const state = structuredClone(e2eFixture);
-    const zeroDay = (day: { totalTokens: number; agents: unknown[]; estimatedCostUsd: number | null; costUnknownReason: string | null; cacheReadShare: number | null; tokenBreakdown: Record<string, number> }) => {
+    const zeroDay = (day: DailyUsage) => {
       day.totalTokens = 0;
       day.agents = [];
       day.estimatedCostUsd = null;
@@ -987,9 +988,9 @@ test.describe("filter scope and scale semantics (T04)", () => {
       "Bar height scales to the busiest day of the window; filtering rescales the chart.",
     );
     await page.getByRole("button", { name: "Codex", exact: true }).click();
-    // With a filter it states that the filter only affects the trend.
+    // Scope stays accurate in either column layout. Height is filter-relative.
     await expect(page.locator(".trend-hint")).toHaveText(
-      "Filter affects the trend only — today's summary above is always complete.",
+      /filter affects the trend only.*summary includes all agents.*rescale/i,
     );
     // Today's headline figure is untouched by the trend filter.
     await expect(page.locator(".total")).toContainText("93.89M");
@@ -1158,6 +1159,15 @@ test.describe("seventeen agents (T04)", () => {
       .locator(".trend-filter > .filter-tab", { hasText: "Team Sync Agent 05" });
     await expect(selectedChip).toHaveAttribute("aria-pressed", "true");
     await expect(more).not.toHaveAttribute("open");
+    await expect(selectedChip).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(summary).toBeFocused();
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Tab");
+    await expect(more.getByRole("button").first()).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(more).not.toHaveAttribute("open");
+    await expect(summary).toBeFocused();
     const unknown = await cssColor(page, "--agent-unknown");
     const segments = page.locator(".trend .bar-segment");
     const allUnknown = await segments.evaluateAll(
@@ -1196,17 +1206,24 @@ test.describe("seventeen agents (T04)", () => {
       );
     expect(sum).toBeCloseTo(100, 0);
 
-    // Hover tooltip on a grouped day: labelled others row plus the FULL
-    // composition — every agent stays visible in the detail.
+    // The overlay mirrors the window's grouped chart. The full, ungrouped
+    // breakdown is available by pinning the day, tested below.
     await page.locator(".trend-day").nth(5).hover();
     const tip = page.locator(".chart-tooltip");
     await expect(tip).toContainText("Other agents (14)");
-    const body = (await tip.textContent()) ?? "";
-    for (const a of ["Claude Code", "Codex", "Antigravity"]) {
-      expect(body).toContain(a);
+    await expect(tip).toContainText("Claude Code");
+    await expect(tip).toContainText("Codex");
+    await expect(tip).not.toContainText("Antigravity");
+    await expect(tip).not.toContainText("Team Sync Agent");
+    await expect(tip).not.toContainText("OpenCode"); // no tokens that day
+    for (const [width, height] of [[420, 560], [680, 700], [1400, 900]]) {
+      await page.setViewportSize({ width, height });
+      await page.locator(".trend-day").nth(5).focus();
+      await expect.poll(() => tip.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        return Math.min(r.top, r.left, innerWidth - r.right, innerHeight - r.bottom);
+      })).toBeGreaterThanOrEqual(7.5);
     }
-    expect(body).toContain("Team Sync Agent 01");
-    expect(body).toContain("Team Sync Agent 13");
   });
 
   test("the pinned day detail shows the full composition for a grouped day", async ({ page }) => {
@@ -1216,8 +1233,10 @@ test.describe("seventeen agents (T04)", () => {
     await page.locator(".trend-day").nth(5).click();
     const detail = page.locator(".day-detail");
     await expect(detail).toContainText("Other agents (14)");
-    await expect(detail).toContainText("Team Sync Agent 07");
-    await expect(detail).toContainText("Antigravity");
+    const names = await detail.locator(".tooltip-agent-name").allTextContents();
+    for (const agent of seventeenAgentState().snapshot!.summary.last7Days[5].agents) {
+      expect(names.filter(name => name === agent.displayName)).toHaveLength(1);
+    }
   });
 
   test("unknown long-named agents keep the neutral diamond sigil and never overflow", async ({ page }) => {
@@ -1411,6 +1430,10 @@ for (const locale of ["en-US", "zh-CN"]) {
       );
       const last = bars.last();
       await last.hover();
+      const partial = zh ? "仅 2 天" : "2 days";
+      await expect(last.locator(".trend-partial")).toContainText(partial);
+      await expect(last).toHaveAccessibleName(zh ? /非完整周.*仅 2 天/ : /Partial week.*2 days/i);
+      await expect(page.getByRole("tooltip")).toContainText(partial);
       await expect(page.getByRole("tooltip")).toContainText(weekly);
       await expect(last).toHaveAccessibleName(
         zh ? /Codex 200 Token，占所选时段 20%/ : /Codex 200 tokens \(20% of the selected period\)/,
@@ -1419,6 +1442,7 @@ for (const locale of ["en-US", "zh-CN"]) {
       await last.press("Enter");
       await expect(detail).toHaveAccessibleName(zh ? "所选时段详情" : "Selected period details");
       await expect(detail).toContainText(weekly);
+      await expect(detail).toContainText(partial);
       await expect(detail).toContainText(cost + "5.00");
       await expect(detail.locator(".tooltip-delta")).toHaveCount(0);
       await page.locator(".history-meta summary").click();
@@ -1434,9 +1458,9 @@ for (const locale of ["en-US", "zh-CN"]) {
 }
 
 test("T07 pending history gives immediate feedback, 7-day return rejects the delayed 30-day result", async ({ page }) => {
-  await page.addInitScript(() => {
-    Object.assign(window, { __E2E_HISTORY__: { days: Array(30).fill(null) }, __E2E_HISTORY_DELAY__: 1500 });
-  });
+  await page.addInitScript(history => {
+    Object.assign(window, { __E2E_HISTORY__: history, __E2E_HISTORY_DELAY__: 1500 });
+  }, historyFixture());
   await boot(page, 680, 700);
   const feedbackMs = await page.evaluate(async () => {
     const button = Array.from(document.querySelectorAll("button")).find(b => b.textContent === "30 days")!;
