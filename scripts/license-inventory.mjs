@@ -1,8 +1,8 @@
-// Generate docs/V0.3_LICENSE_INVENTORY.md: the license inventory for the full
+// Generate the versioned Rust license inventory: the license inventory for the full
 // Rust dependency graph of the product (registry crates + vendored path
 // crates), per docs/V0.3_DEVELOPMENT_AND_ACCEPTANCE_PLAN.md section 10.
 //
-// Offline: reads `cargo metadata --offline --filter-platform
+// Offline: reads `cargo metadata --locked --offline --filter-platform
 // x86_64-pc-windows-msvc`. Vendored ccusage crates carry no `license` manifest
 // field (they are `publish = false` path crates); their license is the
 // vendored MIT LICENSE file, which this script verifies exists.
@@ -25,7 +25,9 @@ import { fileURLToPath } from "node:url";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const srcTauriManifest = path.join(repoRoot, "src-tauri", "Cargo.toml");
-const outPath = path.join(repoRoot, "docs", "V0.3_LICENSE_INVENTORY.md");
+const { version } = JSON.parse(fs.readFileSync(path.join(repoRoot, "package.json"), "utf8"));
+if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error("Expected a numeric release version");
+const outPath = path.join(repoRoot, "docs", `V${version}_LICENSE_INVENTORY.md`);
 
 const HOST_TARGET = "x86_64-pc-windows-msvc";
 
@@ -146,7 +148,7 @@ function main() {
 	const meta = JSON.parse(
 		execFileSync(
 			"cargo",
-			["metadata", "--offline", "--format-version", "1", "--manifest-path", srcTauriManifest, "--filter-platform", HOST_TARGET],
+			["metadata", "--locked", "--offline", "--format-version", "1", "--manifest-path", srcTauriManifest, "--filter-platform", HOST_TARGET],
 			{ cwd: repoRoot, maxBuffer: 256 * 1024 * 1024 },
 		).toString("utf8"),
 	);
@@ -207,10 +209,10 @@ function main() {
 
 	const generatedAt = new Date().toISOString().slice(0, 10);
 	const lines = [];
-	lines.push("# v0.3 Rust 依赖许可证 inventory");
+	lines.push(`# v${version} Rust 依赖许可证清单`);
 	lines.push("");
 	lines.push(`由 \`node scripts/license-inventory.mjs\` 生成（${generatedAt}），数据源：`);
-	lines.push("`cargo metadata --offline --filter-platform x86_64-pc-windows-msvc --manifest-path src-tauri/Cargo.toml`。");
+	lines.push("`cargo metadata --locked --offline --filter-platform x86_64-pc-windows-msvc --manifest-path src-tauri/Cargo.toml`。");
 	lines.push("覆盖 registry crate 与 vendored path crate（host crate 自身除外）。");
 	lines.push("");
 	lines.push(`总计 ${rows.length} 个第三方/ vendored 包：${counts.allowed ?? 0} allowed，${counts.blocked ?? 0} blocked。`);
@@ -243,15 +245,15 @@ function main() {
 		lines.push(`| ${row.name} | ${row.version} | ${row.source} | ${row.license} | ${row.verdict} |`);
 	}
 	lines.push("");
-	lines.push("## 后续 notice 义务（最终安装包，Phase 4+/发布前）");
+	lines.push("## 发布前的许可核对");
 	lines.push("");
-	lines.push("本阶段不生成最终安装包的 `THIRD_PARTY_NOTICES.md`；发布前必须：");
+	lines.push("另行核对安装包内的 `THIRD_PARTY_NOTICES.md`。");
 	lines.push("");
 	lines.push("1. 为下列家族的包完整保留版权与许可文本（Apache-2.0 有 NOTICE 文件的还需附带 NOTICE）：");
 	for (const [token, names] of [...obligations.entries()].sort()) {
 		lines.push(`   - ${token}（${names.length} 包，例如 ${names.slice(0, 5).join(", ")}${names.length > 5 ? " …" : ""}）`);
 	}
-	lines.push("2. MPL-2.0 为文件级 copyleft：保留对应源文件的许可头即可，无需开源宿主工程；发布前人工复核清单。");
+	lines.push("2. 人工复核 MPL-2.0 涉及的源文件、许可证和源码获取说明。");
 	lines.push("3. 将第 10 节四类直接来源（ccusage、Antigravity 移植、LiteLLM、models.dev）的版权/许可文本并入 notices。");
 	lines.push("4. 重新运行本脚本确认 blocked 计数为 0。");
 	lines.push("");
@@ -265,7 +267,7 @@ function main() {
 		lines.push("");
 	}
 
-	fs.writeFileSync(outPath, `${lines.join("\n")}\n`);
+	fs.writeFileSync(outPath, `${lines.join("\n").trimEnd()}\n`);
 	console.log(`license inventory written to ${path.relative(repoRoot, outPath)}`);
 	console.log(`packages: ${rows.length} (${counts.allowed ?? 0} allowed, ${counts.blocked ?? 0} blocked)`);
 	if (blocked.length) {

@@ -11,8 +11,8 @@ the repository and compiled into the single product executable; their
 provenance is machine-auditable via
 `src-tauri/vendor/ccusage/UPSTREAM.toml`, `PATCHES.md`, `MANIFEST.sha256`, and
 `src-tauri/vendor/ccusage/pricing/pricing-manifest.json`. The full generated
-dependency license inventory (all 288 packages in the Rust dependency graph,
-none blocked) is `docs/V0.3_LICENSE_INVENTORY.md`; the lock files
+dependency license inventory (all 270 packages in the Rust dependency graph,
+none blocked) is `docs/V0.5.5_LICENSE_INVENTORY.md`; the lock files
 (`pnpm-lock.yaml`, `src-tauri/Cargo.lock`) are the authoritative version
 record.
 
@@ -87,28 +87,73 @@ These additions are recorded separately from both upstream snapshots in
 
 ## JavaScript dependencies shipped in the product
 
-The application bundles exactly these runtime npm packages (all MIT):
+The Windows frontend uses these runtime packages under the MIT license.
 
 | Package | License |
 | --- | --- |
 | react | MIT |
 | react-dom | MIT |
+| scheduler | MIT |
 | @tauri-apps/api | MIT |
 
 Development-only npm dependencies (build tooling, test runners, linters) are
 not bundled into the application.
 
+### React, React DOM and scheduler
+
+MIT License
+
+Copyright (c) Meta Platforms, Inc. and affiliates.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+### Tauri JavaScript API
+
+MIT License
+
+Copyright (c) 2017 - Present Tauri Apps Contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
 ## Rust dependencies shipped in the product
 
-The product executable statically links the Rust dependency graph recorded in
-`src-tauri/Cargo.lock` (with the vendored ccusage workspace). Licenses are
-MIT, Apache-2.0 (with LLVM-exception for compiler-adjacent crates), BSD-3,
-ISC, MPL-2.0, Unicode-3.0, Zlib, Unlicense, and CDLA-Permissive-2.0 — all
-permissive or weak-copyleft notice-type licenses compatible with binary
-distribution with attribution. The generated inventory
-(`docs/V0.3_LICENSE_INVENTORY.md`, 288 packages) lists every package, version,
-source, license, and its per-crate copyright/notice obligations; it contains
-**zero blocked packages** — no unknown, unlicensed, GPL, or AGPL components.
+The product dependency versions are recorded in `src-tauri/Cargo.lock`.
+The Windows inventory (`docs/V0.5.5_LICENSE_INVENTORY.md`) includes 270
+registry and vendored packages, including build dependencies. The inventory
+lists versions, sources, license expressions and notice requirements.
+No packages were blocked by the project's license policy.
 
 ## Fonts, icons, and other assets
 
