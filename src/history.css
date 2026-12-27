@@ -1,0 +1,52 @@
+.history-feedback {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.history-feedback > button {
+  min-height: 32px;
+  padding: 4px 12px;
+  color: var(--ink);
+  background: transparent;
+  border: 1px solid currentColor;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.history-feedback > button:hover {
+  text-decoration: underline;
+}
+.history-meta summary {
+  flex-wrap: wrap;
+}
+.history-warning {
+  color: var(--ink);
+  font-weight: 600;
+}
+.history-empty {
+  margin-block: 8px 0;
+  font-size: 0.8125rem;
+  color: var(--ink-2);
+}
+.history-summary-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 2px 12px;
+  flex-wrap: wrap;
+}
+.history-summary-row .history-meta {
+  flex: 1 1 230px;
+  min-width: 0;
+}
+.history-only {
+  min-height: 32px;
+  color: var(--ink-2);
+  font-size: 0.75rem;
+}
+.history-only[aria-disabled="true"] {
+  cursor: progress;
+  text-decoration: none;
+}

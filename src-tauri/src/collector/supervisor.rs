@@ -140,9 +140,11 @@ pub fn collect_snapshot_with_options(
     timeout: Duration,
 ) -> Result<super::snapshot_protocol::CollectorSnapshotResponseV1, CollectorError> {
     let protocol_error = |details: String| CollectorError::Protocol { details };
-    let request_bytes = serde_json::to_vec(request)
+    let request_bytes = measure!("encode", serde_json::to_vec(request))
         .map_err(|error| protocol_error(format!("failed to serialize request: {error}")))?;
     let raw = run_worker_raw(&request_bytes, cancel, timeout)?;
+    #[cfg(feature = "history-diagnostics")]
+    let _decode = crate::history_diagnostics::Timer::start("decode_validate");
     let text = std::str::from_utf8(&raw)
         .map_err(|_| protocol_error("worker stdout is not valid UTF-8".to_string()))?;
     let response: super::snapshot_protocol::CollectorSnapshotResponseV1 =
@@ -186,15 +188,15 @@ fn run_worker_raw(
         return Err(CollectorError::Cancelled);
     }
 
-    let (mut child, stdin, stdout, stderr) = spawn_worker()?;
+    let (mut child, stdin, stdout, stderr) = measure!("spawn", spawn_worker())?;
 
     // Feed the request and close stdin immediately: the worker reads to EOF.
-    let write_result = {
+    let write_result = measure!("stdin", {
         let mut stdin = stdin;
         let result = stdin.write_all(request_bytes).and_then(|_| stdin.flush());
         // Dropping stdin closes the pipe even on write failure.
         result
-    };
+    });
     if let Err(error) = write_result {
         let _ = kill_and_wait(&mut child);
         return Err(CollectorError::Protocol {
@@ -210,27 +212,37 @@ fn run_worker_raw(
 
     // Wait loop: bounded by `timeout`, interrupted by `cancel`.
     let deadline = Instant::now() + timeout;
-    let outcome = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break ChildOutcome::Exited(status),
-            Ok(None) => {}
-            Err(error) => {
-                let _ = kill_and_wait(&mut child);
-                let _ = stdout_handle.join();
-                let _ = stderr_handle.join();
-                return Err(CollectorError::Internal {
-                    details: format!("failed to wait for worker: {error}"),
-                });
+    let outcome = measure!(
+        "worker_wait",
+        loop {
+            match child.try_wait() {
+                Ok(Some(status)) => break ChildOutcome::Exited(status),
+                Ok(None) => {}
+                Err(error) => {
+                    let _ = kill_and_wait(&mut child);
+                    let _ = stdout_handle.join();
+                    let _ = stderr_handle.join();
+                    return Err(CollectorError::Internal {
+                        details: format!("failed to wait for worker: {error}"),
+                    });
+                }
             }
+            if cancel.load(Ordering::SeqCst) || crate::shutdown::is_shutting_down() {
+                break ChildOutcome::Cancelled;
+            }
+            if Instant::now() >= deadline {
+                break ChildOutcome::TimedOut;
+            }
+            std::thread::sleep(Duration::from_millis(10));
         }
-        if cancel.load(Ordering::SeqCst) || crate::shutdown::is_shutting_down() {
-            break ChildOutcome::Cancelled;
-        }
-        if Instant::now() >= deadline {
-            break ChildOutcome::TimedOut;
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    };
+    );
+    #[cfg(feature = "history-diagnostics")]
+    crate::history_diagnostics::mark(match &outcome {
+        ChildOutcome::Exited(status) if status.success() => "exited",
+        ChildOutcome::Exited(_) => "exit_error",
+        ChildOutcome::TimedOut => "timeout",
+        ChildOutcome::Cancelled => "cancelled",
+    });
 
     match outcome {
         ChildOutcome::TimedOut => {
@@ -248,10 +260,21 @@ fn run_worker_raw(
             Err(CollectorError::Cancelled)
         }
         ChildOutcome::Exited(status) => {
-            let (stdout, stdout_overflowed) =
-                stdout_handle.join().unwrap_or_else(|_| (Vec::new(), false));
-            // stderr is drained and dropped: its content is debug-only.
-            let _ = stderr_handle.join();
+            let ((stdout, stdout_overflowed), _stderr) = measure!(
+                "drain",
+                (
+                    stdout_handle.join().unwrap_or_else(|_| (Vec::new(), false)),
+                    stderr_handle.join(),
+                )
+            );
+            // No stderr is persisted. An opted-in trace accepts numerical
+            // timings for allowlisted marks only.
+            #[cfg(feature = "history-diagnostics")]
+            crate::history_diagnostics::worker_marks(_stderr);
+            #[cfg(feature = "history-diagnostics")]
+            if stdout_overflowed {
+                crate::history_diagnostics::mark("output_truncated");
+            }
 
             if !status.success() {
                 return Err(CollectorError::Internal {
@@ -281,6 +304,8 @@ fn spawn_worker() -> Result<(Child, ChildStdin, ChildStdout, ChildStderr), Colle
         details: format!("failed to locate the product executable: {error}"),
     })?;
     let mut command = Command::new(exe);
+    #[cfg(feature = "history-diagnostics")]
+    crate::history_diagnostics::configure_worker(&mut command);
     command
         .arg(INTERNAL_FLAG)
         .stdin(Stdio::piped())

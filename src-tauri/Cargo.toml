@@ -1,6 +1,6 @@
 [package]
 name = "coding-agent-monitor"
-version = "0.5.3"
+version = "0.5.4"
 description = "A lightweight, local-first Windows monitor for coding-agent token usage."
 authors = ["Coding Agent Monitor contributors"]
 edition = "2021"
@@ -14,6 +14,9 @@ license = "MIT"
 # This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
 name = "coding_agent_monitor_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
+
+[features]
+history-diagnostics = []
 
 [dev-dependencies]
 # Source-file integrity verification in the SQLite safety tests.

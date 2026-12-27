@@ -13,6 +13,17 @@ fn main() {
     if coding_agent_monitor_lib::collector::worker::is_worker_invocation() {
         std::process::exit(coding_agent_monitor_lib::collector::worker::run_worker_stdio());
     }
+    // Fail closed on a diagnostic invocation against an ordinary binary.
+    // It must never open the user's application or signal the live instance.
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == "--cam-history-diagnostics")
+    {
+        #[cfg(feature = "history-diagnostics")]
+        std::process::exit(coding_agent_monitor_lib::history_diagnostics::run_cli());
+        #[cfg(not(feature = "history-diagnostics"))]
+        std::process::exit(64);
+    }
     // Single main-instance guard (T05): a duplicate launch signals the running
     // instance to show its dashboard and exits without touching any UI, tray
     // or database state.

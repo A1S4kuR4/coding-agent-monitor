@@ -562,7 +562,8 @@ button.agent-toggle:hover .chevron {
    the hover/focus/click tooltip. No role="img" wrapper. */
 .trend-day {
   display: grid;
-  grid-template-rows: 22px 1fr 22px;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: var(--value-height, 22px) minmax(0, 1fr) 22px;
   /* 4px breathing above and below the bar (value↔bar and bar↔date) so the
      numbers and dates don't crowd the bar; the height is bumped below so this
      spacing never squeezes the bars themselves. */
@@ -587,7 +588,7 @@ button.agent-toggle:hover .chevron {
 .trend-day.selected {
   background: var(--paper-track);
   border-radius: 6px;
-  box-shadow: inset 0 0 0 1px var(--hairline);
+  box-shadow: inset 0 0 0 1px var(--ink-2);
 }
 .trend-day.selected .trend-value {
   color: var(--ink);
@@ -608,28 +609,29 @@ button.agent-toggle:hover .chevron {
   filter: brightness(1.08);
 }
 
-.trend-date {
-  overflow: hidden;
-  color: var(--ink-3);
+.trend-date,
+.trend-value {
   font-family: var(--font-mono);
-  font-size: 0.66rem;
+  font-size: 0.75rem;
+  line-height: 1.2;
   font-variant-numeric: tabular-nums;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
-/* The per-day value is the chart's only absolute number — one step above the
-   date tick in both size and ink (review A4). AA holds on paper and on the
-   selected row's tinted track; the selected and today values promote to full
-   ink below. */
+.trend-date {
+  color: var(--ink-3);
+}
+
+/* Reserve the same label height across all columns, including when an
+   unusually large value wraps. Each track keeps the same numeric scale. */
+.trend:has(.wide-value) {
+  --value-height: 2rem;
+}
+
 .trend-value {
-  overflow: hidden;
+  align-self: center;
   color: var(--ink-2);
-  font-family: var(--font-mono);
-  font-size: 0.72rem;
-  font-variant-numeric: tabular-nums;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  letter-spacing: -0.025em;
+  overflow-wrap: anywhere;
 }
 
 /* Today's running total gets the strongest label of the row (review A4):
@@ -679,7 +681,7 @@ button.agent-toggle:hover .chevron {
 .chart-tooltip {
   position: fixed;
   z-index: 50;
-  max-width: 280px;
+  max-width: min(280px, 100vw - 16px);
   padding: 10px 12px;
   border: 1px solid var(--border-subtle);
   border-radius: 8px;
@@ -711,7 +713,8 @@ button.agent-toggle:hover .chevron {
   list-style: none;
 }
 
-.tooltip-agents li {
+.tooltip-agents li,
+.others-total {
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -719,7 +722,8 @@ button.agent-toggle:hover .chevron {
   min-width: 0;
 }
 
-.tooltip-agent-name {
+.tooltip-agent-name,
+.others-label {
   flex: 1 1 auto;
   min-width: 0;
   overflow-wrap: anywhere;
@@ -731,9 +735,43 @@ button.agent-toggle:hover .chevron {
   white-space: nowrap;
 }
 
-/* Click-pinned stable day detail: an in-flow panel under the chart — same
-   content as the tooltip, but it stays until dismissed. The close button is
-   anchored to the panel itself (review C2), so the heading row never reflows. */
+.tooltip-agents .tooltip-others {
+  display: block;
+}
+
+.tooltip-members {
+  list-style: none;
+  padding-inline-start: var(--space-4);
+  border-inline-start: 1px solid var(--hairline);
+}
+
+.tooltip-total {
+  overflow-wrap: anywhere;
+}
+
+.chart-tooltip .filtered-total {
+  display: flex;
+  white-space: pre;
+}
+
+.chart-tooltip .filtered-total span,
+.chart-tooltip .tooltip-agent-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tooltip-compact-help,
+.chart-tooltip.compact :is(.tooltip-agents, .tooltip-share, .tooltip-delta) {
+  display: none;
+}
+
+.chart-tooltip.compact .tooltip-compact-help {
+  display: block;
+  margin: 0;
+}
+
+/* The in-flow panel keeps full names and the members of each group. */
 .day-detail {
   position: relative;
   margin-top: var(--space-4);
@@ -1323,6 +1361,7 @@ button:hover {
   display: flex;
   flex-wrap: wrap;
   gap: 4px 18px;
+  position: relative;
   margin-top: var(--space-4);
 }
 
@@ -1330,6 +1369,9 @@ button:hover {
   display: inline-flex;
   align-items: center;
   gap: 7px;
+  max-width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
   min-height: 30px;
   padding: 4px 1px 3px;
   border: 0;
@@ -1349,13 +1391,12 @@ button:hover {
 .filter-tab.active {
   color: var(--ink);
   border-bottom-color: var(--tab-color, var(--ink));
+  /* Keep the identity colour and mark selection even with a pale swatch. */
+  box-shadow: inset 0 -1px var(--ink-2);
 }
 
 /* "More agents" disclosure — a quiet text action (not a tab); the menu is a
    dropdown panel whose items speak the same tab language. */
-.filter-more {
-  position: relative;
-}
 .filter-more-summary {
   list-style: none;
   gap: 5px;
@@ -1369,11 +1410,12 @@ button:hover {
 .filter-more-menu {
   position: absolute;
   top: calc(100% + 6px);
-  left: 0;
+  right: 0;
+  width: min(100%, 340px);
   z-index: 40;
   display: grid;
   gap: 2px;
-  min-width: 200px;
+  grid-template-columns: minmax(0, 1fr);
   max-height: 240px;
   padding: 6px;
   overflow-y: auto;
@@ -1386,8 +1428,7 @@ button:hover {
   min-height: 30px;
 }
 
-/* Single context line above the chart (review A1): the scaling basis without a
-   filter, the filter-scope note with one — never both. Mono, quiet, factual. */
+/* Keep the scope and rescaling note together after filtering. */
 .trend-hint {
   margin: var(--space-2) 0 0;
   color: var(--ink-3);
@@ -1473,7 +1514,7 @@ button:hover {
   }
 
   .trend-day {
-    grid-template-rows: 20px 1fr 20px;
+    grid-template-rows: var(--value-height, 20px) minmax(0, 1fr) 20px;
   }
 }
 
@@ -1508,11 +1549,82 @@ button:hover {
   border-bottom-color: var(--indigo);
   background: none;
 }
-.history-chart-scroll { max-width: 100%; overflow-x: auto; padding-bottom: 6px; }
-.trend.trend-30 { grid-template-columns: repeat(30, minmax(48px, 1fr)); min-width: 1672px; }
-/* Week buckets: structurally identical to the 7-day view — five equal
-   columns, no horizontal scroll (review B2). */
-.trend.trend-week { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.history-chart-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  /* Reserve the entire 2px focus ring plus its 2px offset on all edges. */
+  padding: 5px 5px 6px;
+  scroll-padding-inline: 5px;
+}
+
+.history-navigation {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  margin-top: var(--space-2);
+}
+
+.history-visible-dates {
+  font: 0.75rem var(--font-mono);
+  color: var(--ink-2);
+}
+
+.trend.trend-30 {
+  grid-template-columns: repeat(30, minmax(50px, 1fr));
+  min-width: 1645px;
+  gap: 5px;
+  margin-top: 2px;
+  min-height: 160px;
+}
+
+.trend.trend-week {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  min-height: 170px;
+}
+
+.trend-week .trend-day {
+  grid-template-rows: var(--value-height, 22px) minmax(0, 1fr) 48px;
+}
+
+.trend-partial {
+  display: block;
+  color: var(--ink-2);
+  font-family: var(--font-sans);
+  font-weight: 600;
+}
+
+@media (max-width: 520px) {
+  .trend:not(.trend-30) { gap: 5px; }
+}
+
+/* Give the chart all the space below the summary in the daily view. */
+@media (min-width: 960px) {
+  .shell:has(.daily-grid) { width: min(100%, 1800px); }
+  .daily-grid { row-gap: var(--space-5); }
+  .daily-grid .dash-left,
+  .daily-grid .dash-right { grid-column: 1 / -1; }
+  .daily-grid .dash-left {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: repeat(5, max-content) 1fr;
+    column-gap: 48px;
+  }
+  .daily-grid .dash-left > :is(.agent-list, .empty-state) {
+    grid-area: 1 / 2 / -1 / 3;
+    align-self: start;
+    margin-block: 0;
+  }
+}
+
+@media (forced-colors: active) {
+  .trend-day.selected { box-shadow: none; border: 1px solid Highlight; }
+  .filter-tab.active,
+  .history-controls button[aria-pressed="true"] { border-bottom-color: Highlight; }
+  .bar-segment { background: CanvasText !important; border-bottom: 1px solid Canvas; }
+}
+
 .history-status { color: var(--ink-2); font-size: 12px; overflow-wrap: anywhere; }
 /* 30-day status collapsed into one expandable meta line (review A1). */
 .history-meta { margin-top: 2px; }

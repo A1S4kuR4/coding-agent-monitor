@@ -8,11 +8,11 @@ export type ViewStateErrorReason = "timedOut" | "cancelled" | "failed" | "transp
 export type ViewState =
   | { status: "loading"; collection: UsageCollectionState | null }
   | { status: "error"; reason: ViewStateErrorReason; collection: UsageCollectionState | null }
-  | { status: "ready"; collection: UsageCollectionState };
+  | { status: "ready"; collection: UsageCollectionState; transportFailed?: boolean };
 
 export type ViewAction =
   | { type: "state-received"; state: UsageCollectionState }
-  | { type: "transport-failed" };
+  | { type: "transport-failed"; startedAtRevision?: number };
 
 export const initialViewState: ViewState = {
   status: "loading",
@@ -67,8 +67,13 @@ export function viewReducer(state: ViewState, action: ViewAction): ViewState {
         ? project(action.state)
         : state;
     case "transport-failed":
+      // An already accepted event can finish a refresh before its IPC promise
+      // rejects. A late failure must not turn that newer success into an error.
+      if (action.startedAtRevision !== undefined && state.collection &&
+          state.collection.revision > action.startedAtRevision &&
+          !state.collection.refreshing) return state;
       return state.status === "ready"
-        ? state
+        ? action.startedAtRevision === undefined ? state : { ...state, transportFailed: true }
         : {
             status: "error",
             reason: "transport",

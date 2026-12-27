@@ -365,6 +365,24 @@ describe("buildWeekBuckets (review B2)", () => {
     expect(buckets[4].dateEnd).toBe("2026-08-30");
   });
 
+  it.each(["2025-12-15", "2026-03-01", "2026-10-15"])(
+    "uses calendar rows across month, year and daylight-saving boundaries from %s",
+    (start) => {
+      const days = Array.from({ length: 30 }, (_, i) => {
+        const date = new Date(Date.parse(start) + i * 86400000).toISOString().slice(0, 10);
+        return pricedDay(date, [["claude", "Claude Code", 100]]);
+      });
+      const buckets = buildWeekBuckets(days);
+      expect(buckets.map((b) => b.dayCount)).toEqual([7, 7, 7, 7, 2]);
+      expect(buckets.map((b) => b.totalTokens)).toEqual([700, 700, 700, 700, 200]);
+      expect(buckets.reduce((sum, b) => sum + b.totalTokens, 0)).toBe(3000);
+      const zeroEnd = [...days.slice(-2, -1), pricedDay(days[29].date, [])];
+      expect(buildWeekBuckets(zeroEnd)[0]).toMatchObject({
+        date: days[28].date, dateEnd: days[29].date, dayCount: 2, totalTokens: 100,
+      });
+    },
+  );
+
   it("merges agents and models by id/modelName with all counts summed", () => {
     const days = [
       pricedDay("2026-08-24", [["claude", "Claude Code", 10]], {

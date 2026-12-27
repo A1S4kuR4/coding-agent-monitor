@@ -232,6 +232,32 @@ fn push_deduped_index(
     }
 }
 
+// Claude can emit 1–9 fractional digits. Keep ccusage's fast path and its
+// date/time/offset validation, normalizing only the fraction to milliseconds.
+fn parse_claude_timestamp(value: &str) -> Option<TimestampMs> {
+    if let Some(timestamp) = parse_ts_timestamp(value) {
+        return Some(timestamp);
+    }
+    let bytes = value.as_bytes();
+    if bytes.get(19) != Some(&b'.') {
+        return None;
+    }
+    let zone_len = if value.ends_with('Z') { 1 } else { 6 };
+    let (body, zone) = bytes.split_at(bytes.len() - zone_len);
+    let fraction = body.get(20..)?;
+    if !(1..=9).contains(&fraction.len()) || !fraction.iter().all(u8::is_ascii_digit) {
+        return None;
+    }
+
+    // YYYY-MM-DDTHH:MM:SS.sss followed by Z or ±HH:MM. Truncate without
+    // rounding across midnight, and right-pad tenths and hundredths.
+    let mut normalized = [b'0'; 29];
+    let keep = 20 + fraction.len().min(3);
+    normalized[..keep].copy_from_slice(&body[..keep]);
+    normalized[23..23 + zone_len].copy_from_slice(zone);
+    parse_ts_timestamp(std::str::from_utf8(&normalized[..23 + zone_len]).ok()?)
+}
+
 fn read_usage_file(
     path: &Path,
     tz: Option<&JiffTimeZone>,
@@ -275,7 +301,7 @@ fn read_usage_file(
             });
             continue;
         };
-        let Some(timestamp) = parse_ts_timestamp(&data.timestamp) else {
+        let Some(timestamp) = parse_claude_timestamp(&data.timestamp) else {
             // Downstream (Coding Agent Monitor) 0002 patch: surface the skip.
             ccusage_core::load_context::record(ccusage_core::load_context::LoadDiag {
                 agent: "claude",
@@ -694,6 +720,76 @@ mod tests {
         let loaded = read_usage_file(&file, None, CostMode::Auto, None);
         assert_eq!(loaded.entries.len(), 1);
         assert_eq!(loaded.entries[0].cost, 1.23);
+    }
+
+    #[test]
+    fn claude_timestamp_preserves_whole_milliseconds_across_precisions_and_offsets() {
+        for (fraction, millis) in [
+            ("", 0),
+            (".3", 300),
+            (".34", 340),
+            (".341", 341),
+            (".3419", 341),
+            (".34199", 341),
+            (".341553", 341),
+            (".3419999", 341),
+            (".34199999", 341),
+            (".341999999", 341),
+        ] {
+            for (local, zone) in [
+                ("1970-01-01T00:00:00", "Z"),
+                ("1970-01-01T00:00:00", "+00:00"),
+                ("1970-01-01T05:30:00", "+05:30"),
+                ("1969-12-31T20:30:00", "-03:30"),
+            ] {
+                let line = format!(r#"{{"timestamp":"{local}{fraction}{zone}"}}"#);
+                assert_eq!(
+                    super::timestamp_from_line(&line),
+                    Some(TimestampMs::from_millis(millis)),
+                    "{line}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn claude_timestamp_rejects_invalid_fraction_date_and_zone() {
+        for timestamp in [
+            "2026-12-27T07:38:14.Z",
+            "2026-12-27T07:38:14.34155xZ",
+            "2026-12-27T07:38:14.341５Z",
+            "2026-12-27T07:38:14.1234567890Z",
+            "2026-12-27T07:38:14.341553",
+            "2026-12-27T07:38:14.341553+24:00",
+            "2026-12-27T07:38:14.341553-00:60",
+            "2026-12-27T07:38:14.341553Zjunk",
+            "2026-02-29T07:38:14.341553Z",
+            "2026-12-27T24:00:00.341553Z",
+        ] {
+            let line = format!(r#"{{"timestamp":"{timestamp}"}}"#);
+            assert_eq!(super::timestamp_from_line(&line), None, "{timestamp}");
+        }
+    }
+
+    #[test]
+    fn claude_timestamp_does_not_merge_distinct_messages_in_the_same_millisecond() {
+        let fixture = fs_fixture!({
+            "projects/project-a/chat.jsonl": r#"{"timestamp":"2026-12-27T07:38:14.341Z","requestId":"r","message":{"id":"m","usage":{"input_tokens":1,"output_tokens":2}}}
+{"timestamp":"2026-12-27T07:38:14.341553Z","requestId":"r","message":{"id":"m","usage":{"input_tokens":100,"output_tokens":10}}}
+{"timestamp":"2026-12-27T07:38:14.341554+00:00","requestId":"r","message":{"id":"n","usage":{"input_tokens":3,"output_tokens":4}}}"#,
+        });
+        let file = fixture.path("projects/project-a/chat.jsonl");
+        let loaded = read_usage_file(&file, None, CostMode::Display, None);
+        assert_eq!(loaded.entries.len(), 3);
+        let mut indexes = Default::default();
+        let mut deduped = Vec::new();
+        for entry in loaded.entries {
+            push_deduped_entry(entry, &mut indexes, &mut deduped);
+        }
+        assert_eq!(deduped.len(), 2);
+        assert_eq!(deduped[0].timestamp, deduped[1].timestamp);
+        assert_eq!(deduped[0].data.message.usage.input_tokens, 100);
+        assert_eq!(deduped[1].data.message.usage.input_tokens, 3);
     }
 
     #[test]

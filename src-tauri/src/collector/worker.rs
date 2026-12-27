@@ -55,7 +55,7 @@ pub fn is_worker_invocation() -> bool {
 /// Optional worker segment timing (release benchmark instrumentation).
 ///
 /// Enabled only by setting `CAM_WORKER_SEGMENT_LOG=1` in the worker's
-/// environment — never set by the product supervisor. Each mark writes one
+/// environment — never set by the standard supervisor. Each mark writes one
 /// sanitized JSON line (a label and elapsed microseconds since worker `main`)
 /// to **stderr**, which the parent drains separately; stdout and the response
 /// protocol are untouched. When the variable is absent every mark costs one
@@ -302,6 +302,16 @@ fn handle_snapshot_request(text: &str) -> Vec<u8> {
     };
     segments::mark("request_parse");
 
+    #[cfg(feature = "history-diagnostics")]
+    if let Some(ms) = std::env::var("CAM_HISTORY_INJECT_MS")
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok())
+        .filter(|&ms| ms <= 60_000)
+    {
+        std::thread::sleep(std::time::Duration::from_millis(ms));
+        segments::mark("injected");
+    }
+
     let mut agent_snapshots = Vec::with_capacity(requests.len());
     for domain in requests {
         let agent = domain.agent;
@@ -365,6 +375,10 @@ fn handle_snapshot_request(text: &str) -> Vec<u8> {
             agent: agent.id().to_string(),
             outcome: snapshot_outcome,
         });
+        #[cfg(feature = "history-diagnostics")]
+        if segments::micros().is_some() {
+            segments::mark(&format!("convert_done_{}", agent.id()));
+        }
     }
 
     let response_bytes = serialize_response(&CollectorSnapshotResponseV1 {

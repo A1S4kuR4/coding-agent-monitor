@@ -593,7 +593,7 @@ dependencies = [
 
 [[package]]
 name = "coding-agent-monitor"
-version = "0.5.3"
+version = "0.5.4"
 dependencies = [
  "ccusage-adapter-all",
  "ccusage-cli",

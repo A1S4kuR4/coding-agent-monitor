@@ -155,6 +155,17 @@ describe("viewReducer", () => {
     });
   });
 
+  it("keeps a snapshot on IPC failure without undoing a newer success", () => {
+    const ready = reduce(initialViewState, state(3));
+    const action = { type: "transport-failed", startedAtRevision: 3 } as const;
+    const failed = viewReducer(ready, action);
+    expect(failed).toMatchObject({ status: "ready", transportFailed: true });
+    expect(failed.collection).toBe(ready.collection);
+    const recovered = reduce(failed, state(4));
+    expect(recovered).not.toHaveProperty("transportFailed");
+    expect(viewReducer(recovered, action)).toBe(recovered);
+  });
+
   it("refreshes only absent or non-fresh idle state", () => {
     expect(needsRefresh(state(0, { snapshot: null, outcome: "failed" }))).toBe(true);
     expect(needsRefresh(state(2, { freshness: "stale" }))).toBe(true);

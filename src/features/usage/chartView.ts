@@ -190,6 +190,8 @@ export function dayValue(day: DailyUsage, agentId: string | null): number {
 export interface WeekUsage extends DailyUsage {
   /** Inclusive end of the bucket (ISO date). */
   dateEnd: string;
+  /** Number of local calendar days, including days without records. */
+  dayCount: number;
 }
 
 /** Days per bucket. 30 / 7 → four full weeks plus a short current bucket. */
@@ -272,6 +274,7 @@ function mergeBucket(days: DailyUsage[]): WeekUsage {
   return {
     date: days[0].date,
     dateEnd: days[days.length - 1].date,
+    dayCount: days.length,
     totalTokens,
     tokenBreakdown: breakdown,
     estimatedCostUsd: cost.usd,

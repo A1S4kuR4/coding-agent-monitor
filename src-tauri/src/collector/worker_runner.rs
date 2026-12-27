@@ -146,6 +146,8 @@ static SNAPSHOT_FLIGHT: Mutex<Option<Arc<SnapshotFlight>>> = Mutex::new(None);
 static SNAPSHOT_LAST: Mutex<Vec<CachedSnapshotResult>> = Mutex::new(Vec::new());
 
 struct SnapshotFlight {
+    #[cfg(feature = "history-diagnostics")]
+    id: u32,
     request: CollectorSnapshotRequestV1,
     result: Mutex<Option<SnapshotFlightResult>>,
     completed: Condvar,
@@ -153,6 +155,8 @@ struct SnapshotFlight {
 
 #[derive(Clone)]
 struct SnapshotFlightResult {
+    #[cfg(feature = "history-diagnostics")]
+    batch: u32,
     collected_at: String,
     result: Result<super::snapshot_protocol::CollectorSnapshotResponseV1, CollectorError>,
 }
@@ -174,8 +178,12 @@ pub fn collect_snapshot(
 }
 
 fn collect_snapshot_stamped(request: &CollectorSnapshotRequestV1) -> SnapshotFlightResult {
-    if let Err(error) = request.clone().into_domain() {
+    #[cfg(feature = "history-diagnostics")]
+    use crate::history_diagnostics as diag;
+    if let Err(error) = measure!("validate", request.clone().into_domain()) {
         return SnapshotFlightResult {
+            #[cfg(feature = "history-diagnostics")]
+            batch: 0,
             result: Err(error),
             collected_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
         };
@@ -183,21 +191,40 @@ fn collect_snapshot_stamped(request: &CollectorSnapshotRequestV1) -> SnapshotFli
     // One slot for all ranges. Wait iteratively for a different query; never
     // recurse on an already-resolved flight. Claim + cache recheck are atomic.
     let flight = loop {
-        let mut guard = SNAPSHOT_FLIGHT.lock().unwrap_or_else(|p| p.into_inner());
-        if let Some(cached) = fresh_snapshot_cache(request) {
+        let mut guard = measure!(
+            "slot_lock",
+            SNAPSHOT_FLIGHT.lock().unwrap_or_else(|p| p.into_inner())
+        );
+        if let Some(cached) = measure!("cache_lookup", fresh_snapshot_cache(request)) {
+            #[cfg(feature = "history-diagnostics")]
+            diag::link(
+                cached.batch,
+                if cached.result.is_ok() {
+                    "cached_success"
+                } else {
+                    "cached_failure"
+                },
+            );
             return cached;
         }
         if let Some(active) = guard.as_ref() {
             let active = Arc::clone(active);
             let same = same_snapshot_query(&active.request, request);
             drop(guard);
-            let result = wait_for_snapshot_flight(&active);
+            #[cfg(feature = "history-diagnostics")]
+            diag::link(active.id, if same { "join" } else { "blocked" });
+            let result = measure!(
+                if same { "wait_same" } else { "wait_other" },
+                wait_for_snapshot_flight(&active)
+            );
             if same {
                 return result;
             }
             continue;
         }
         let flight = Arc::new(SnapshotFlight {
+            #[cfg(feature = "history-diagnostics")]
+            id: diag::new_batch(),
             request: request.clone(),
             result: Mutex::new(None),
             completed: Condvar::new(),
@@ -205,8 +232,12 @@ fn collect_snapshot_stamped(request: &CollectorSnapshotRequestV1) -> SnapshotFli
         *guard = Some(Arc::clone(&flight));
         break flight;
     };
+    #[cfg(feature = "history-diagnostics")]
+    diag::link(flight.id, "launch");
     let result = SnapshotFlightResult {
-        result: supervisor::collect_snapshot(request),
+        #[cfg(feature = "history-diagnostics")]
+        batch: flight.id,
+        result: measure!("worker_total", supervisor::collect_snapshot(request)),
         collected_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
     };
     // Publish the result only after clearing the slot and installing its cache.
@@ -289,11 +320,18 @@ pub fn collect_usage() -> Result<UsageSummary, AppError> {
 /// scope. Capturing the scope before the worker starts prevents midnight from
 /// relabelling an old-range response as a new day's successful snapshot.
 pub fn collect_usage_for_scope(scope: &UsageScope) -> Result<UsageSummary, AppError> {
-    let result = collect_snapshot_stamped(&production_snapshot_request_for_scope(scope));
-    crate::sidecar::adapter::normalize_snapshot(
-        &result.result?,
-        &scope.end_date,
-        &result.collected_at,
+    let result = collect_snapshot_stamped(&measure!(
+        "prepare",
+        production_snapshot_request_for_scope(scope)
+    ));
+    let response = result.result?;
+    measure!(
+        "normalize",
+        crate::sidecar::adapter::normalize_snapshot(
+            &response,
+            &scope.end_date,
+            &result.collected_at,
+        )
     )
 }
 
@@ -314,26 +352,35 @@ pub fn production_snapshot_request() -> CollectorSnapshotRequestV1 {
 }
 
 pub fn production_snapshot_request_for_scope(scope: &UsageScope) -> CollectorSnapshotRequestV1 {
-    let desktop_roots = super::claude_desktop::session_roots();
+    #[cfg(feature = "history-diagnostics")]
+    if let Some(agents) = crate::history_diagnostics::sandbox() {
+        return build_request(scope, agents.clone());
+    }
+    let desktop_roots = measure!("discovery", super::claude_desktop::session_roots());
+    let agents = AgentKind::ALL
+        .iter()
+        .map(|agent| AgentSpecV1 {
+            agent: agent.id().to_string(),
+            source: if *agent == AgentKind::ClaudeDesktop {
+                DataSourceV1::Paths {
+                    roots: desktop_roots
+                        .iter()
+                        .map(|root| root.to_string_lossy().into_owned())
+                        .collect(),
+                }
+            } else {
+                DataSourceV1::Environment
+            },
+        })
+        .collect();
+    build_request(scope, agents)
+}
+
+fn build_request(scope: &UsageScope, agents: Vec<AgentSpecV1>) -> CollectorSnapshotRequestV1 {
     CollectorSnapshotRequestV1 {
         version: SNAPSHOT_PROTOCOL_VERSION,
         request_id: format!("prod-{}", chrono::Utc::now().timestamp_millis()),
-        agents: AgentKind::ALL
-            .iter()
-            .map(|agent| AgentSpecV1 {
-                agent: agent.id().to_string(),
-                source: if *agent == AgentKind::ClaudeDesktop {
-                    DataSourceV1::Paths {
-                        roots: desktop_roots
-                            .iter()
-                            .map(|root| root.to_string_lossy().into_owned())
-                            .collect(),
-                    }
-                } else {
-                    DataSourceV1::Environment
-                },
-            })
-            .collect(),
+        agents,
         window: Some(DateWindowV1 {
             start_inclusive: scope.start_date.clone(),
             end_inclusive: scope.end_date.clone(),
@@ -347,8 +394,16 @@ pub fn production_snapshot_request_for_scope(scope: &UsageScope) -> CollectorSna
 pub fn collect_history_for_scope(
     scope: &UsageScope,
 ) -> Result<crate::usage::HistoryUsage, AppError> {
-    let result = collect_snapshot_stamped(&production_snapshot_request_for_scope(scope));
-    crate::sidecar::adapter::normalize_history(&result.result?, scope, &result.collected_at)
+    let result = collect_snapshot_stamped(&measure!(
+        "prepare",
+        production_snapshot_request_for_scope(scope)
+    ));
+    let response = result.result?;
+    measure!("normalize", {
+        #[cfg(feature = "history-diagnostics")]
+        crate::history_diagnostics::pause("normalize");
+        crate::sidecar::adapter::normalize_history(&response, scope, &result.collected_at)
+    })
 }
 
 #[cfg(test)]
