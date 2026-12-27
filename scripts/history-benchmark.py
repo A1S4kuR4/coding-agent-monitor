@@ -51,10 +51,15 @@ def measure(exe, req, env):
     expected_rows = (dt.date.fromisoformat(req["window"]["end_inclusive"]) - dt.date.fromisoformat(req["window"]["start_inclusive"])).days + 1
     assert rows == expected_rows, "synthetic records were not collected; benchmark invalid"
     assert all(not a["report"].get("diagnostics") for a in response["agents"]), str([(a["agent"], [d["kind"] for d in a["report"].get("diagnostics", [])]) for a in response["agents"] if a["report"].get("diagnostics")])
+    end = dt.date.fromisoformat(req["window"]["end_inclusive"])
+    expected = {str(end - dt.timedelta(days=i)): 1667 * 110 for i in range(expected_rows)}
+    actual = {r["date"]: int(r["total_tokens"]) for r in response["agents"][0]["report"]["records"]}
+    assert actual == expected, "synthetic daily totals or dates differ"
     return elapsed, cpu, peak / 1048576, rows
 
 def main():
     parser = argparse.ArgumentParser(); parser.add_argument("--runs", type=int, default=30)
+    parser.add_argument("--layout", choices=("compact", "spaced", "mixed"), default="compact")
     args = parser.parse_args()
     exe = Path(__file__).resolve().parents[1] / "src-tauri/target/release/coding-agent-monitor.exe"
     agents = ["claude"]
@@ -67,13 +72,14 @@ def main():
         with log.open("w", encoding="utf-8") as f:
             for i in range(100000):
                 date = end - dt.timedelta(days=i % 60)
+                spaced = args.layout == "spaced" or (args.layout == "mixed" and (i // 60) % 2)
                 f.write(json.dumps({"timestamp": f"{date}T12:00:00Z", "sessionId": "synthetic", "requestId": f"test-{i}",
                     "message": {"id": f"test-{i}", "model": "claude-sonnet-4-20250514", "usage": {
-                        "input_tokens": 100, "output_tokens": 10, "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0}}}, separators=(",", ":")) + "\n")
+                        "input_tokens": 100, "output_tokens": 10, "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0}}}, separators=(",", " : " if spaced else ":")) + "\n")
         env = dict(os.environ)
         # Explicit roots are authoritative; also scrub test hooks inherited by a development shell.
         for key in list(env):
-            if key.startswith("CAM_TEST_"): del env[key]
+            if key.startswith("CAM_TEST_") or key == "CAM_PRICING_OVERRIDES_PATH": del env[key]
         results = {7: [], 30: []}
         for run in range(args.runs):
             for days in ([7,30] if run % 2 == 0 else [30,7]):
@@ -82,7 +88,7 @@ def main():
                     "window": {"start_inclusive": str(end-dt.timedelta(days=days-1)), "end_inclusive": str(end)}, "timezone": "UTC"}
                 results[days].append(measure(exe, req, env))
             print(f"completed paired run {run+1}/{args.runs}", flush=True)
-        print(json.dumps({"synthetic_records": 100000, "bytes": log.stat().st_size, "runs_per_range": args.runs,
+        print(json.dumps({"layout": args.layout, "synthetic_records": 100000, "bytes": log.stat().st_size, "runs_per_range": args.runs,
             "metrics": {str(days): {"p50_ms": statistics.median(r[0] for r in rows),
               "p95_ms": sorted(r[0] for r in rows)[__import__("math").ceil(len(rows)*.95)-1],
               "cpu_p50_ms": statistics.median(r[1] for r in rows), "peak_working_set_mib": max(r[2] for r in rows),

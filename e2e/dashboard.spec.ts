@@ -1361,6 +1361,78 @@ test("T07 30-day chart scrolls inside minimum window, keeps today's total and ke
 });
 
 
+for (const locale of ["en-US", "zh-CN"]) {
+  test.describe(`R5 trend scope (${locale})`, () => {
+    test.use({ locale });
+
+    test("filtered shares name the period, while estimates cover all agents", async ({ page }) => {
+      const zh = locale === "zh-CN";
+      const state = structuredClone(e2eFixture);
+      const summary = state.snapshot!.summary;
+      const days = Array.from({ length: 30 }, (_, i) => {
+        const date = new Date(Date.UTC(2026, 6, 27 + i)).toISOString().slice(0, 10);
+        // Each full week and the final two-day bucket have 200/1000 Codex
+        // tokens. The two contributing days have different shares (10%, 30%).
+        if (i % 7 > 1) return { ...summary.last7Days[0], date };
+        const codex = i % 7 === 0 ? 50 : 150;
+        return {
+          ...summary.last7Days[0],
+          date,
+          totalTokens: 500,
+          tokenBreakdown: { ...summary.last7Days[0].tokenBreakdown, inputTokens: 500 },
+          estimatedCostUsd: 2.5,
+          cacheReadShare: 0,
+          agents: summary.last7Days[1].agents.map((agent) => ({
+            ...agent, tokens: agent.id === "codex" ? codex : 500 - codex, models: [],
+          })),
+        };
+      });
+      summary.today = days[29];
+      summary.last7Days = days.slice(-7);
+      await page.addInitScript((history) => {
+        Object.assign(window, { __E2E_HISTORY__: history });
+      }, {
+        scope: { startDate: days[0].date, endDate: days[29].date, timeZone: "UTC" },
+        days, collectedAt: summary.collectedAt, coverage: summary.coverage, estimatedCostUsd: 25,
+      });
+      await bootWithState(page, state);
+      const bars = page.locator(".trend-day");
+      const detail = page.locator(".day-detail");
+      const daily = zh ? "占当日 30.0%" : "30.0% of day";
+      const weekly = zh ? "占所选时段 20%" : "20% of the selected period";
+      const cost = zh ? "全部 Agent · 预估成本 $" : "All agents · Est. cost $";
+      await page.locator(".filter-tab", { hasText: "Codex" }).click();
+      await expect(detail).toContainText(daily);
+      await expect(detail).toContainText(cost + "2.50");
+      await page.getByRole("button", { name: zh ? "30 天" : "30 days", exact: true }).click();
+      await expect(bars).toHaveCount(5);
+      await expect(bars.nth(3)).toHaveAccessibleName(
+        zh ? /占所选时段 20%.*较前一周/ : /20% of the selected period.*vs previous week/,
+      );
+      const last = bars.last();
+      await last.hover();
+      await expect(page.getByRole("tooltip")).toContainText(weekly);
+      await expect(last).toHaveAccessibleName(
+        zh ? /Codex 200 Token，占所选时段 20%/ : /Codex 200 tokens \(20% of the selected period\)/,
+      );
+      await expect(last).not.toHaveAccessibleName(/较前一周|vs previous week/);
+      await last.press("Enter");
+      await expect(detail).toHaveAccessibleName(zh ? "所选时段详情" : "Selected period details");
+      await expect(detail).toContainText(weekly);
+      await expect(detail).toContainText(cost + "5.00");
+      await expect(detail.locator(".tooltip-delta")).toHaveCount(0);
+      await page.locator(".history-meta summary").click();
+      await expect(page.locator(".history-meta")).toContainText(cost + "25.00");
+      await page.getByRole("button", { name: zh ? "按日" : "By day", exact: true }).click();
+      await expect(bars).toHaveCount(30);
+      await expect(last).toHaveAccessibleName(zh ? /占当日 30\.0%/ : /30\.0% of day/);
+      await last.click();
+      await expect(detail).toContainText(daily);
+      await expect(detail).toContainText(cost + "2.50");
+    });
+  });
+}
+
 test("T07 pending history gives immediate feedback, 7-day return rejects the delayed 30-day result", async ({ page }) => {
   await page.addInitScript(() => {
     Object.assign(window, { __E2E_HISTORY__: { days: Array(30).fill(null) }, __E2E_HISTORY_DELAY__: 1500 });

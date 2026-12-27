@@ -287,3 +287,18 @@ hashes and the supplement digest are recorded in the pricing manifest.
 When refreshing upstream snapshots, recheck the supplement against the new
 keys and provider rates. Remove superseded entries before regenerating the
 patch. The history worker test covers the tier boundary and unknown models.
+
+## 0005 — Claude JSONL key separators
+
+Apply `0005-claude-jsonl-whitespace.patch` after the v0.5.2 pricing supplement.
+Both Claude readers in `rust/adapters/claude/src/{lib,daily}.rs` prefiltered
+on an exact compact delimiter. A space or tab could suppress a valid usage
+record without diagnostics. Both readers now check for an object after the
+key, allowing whitespace. Serde still parses each line. The existing null
+field policy also applies to spaced values. Claude Desktop shares this loader.
+The price files and v20.0.20 pins are unchanged.
+
+On an upstream refresh, remove this patch only after both file readers,
+the `claude_accuracy` integration suite, Desktop discovery and the mixed
+format long-log benchmark pass without it. Keep the bad-row diagnostic,
+duplicate and sidechain assertions.

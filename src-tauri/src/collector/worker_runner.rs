@@ -268,10 +268,6 @@ pub fn clear_snapshot_result_cache_for_tests() {
 
 // --- Production full refresh (Phase 4B) -------------------------------------
 
-/// Width of the production refresh window: today-6 ..= today, exactly the
-/// `--since` bound the v0.2 sidecar runner passed to ccusage.
-const PROD_WINDOW_DAYS: i64 = 6;
-
 /// Runs one full production refresh: a single batch snapshot worker over the
 /// entire product agent registry, folded into the public `UsageSummary` by
 /// `normalize_snapshot`.
@@ -286,15 +282,7 @@ const PROD_WINDOW_DAYS: i64 = 6;
 /// two query identities inside [`collect_snapshot`]); the `UsageSummary` adapter runs fresh
 /// on every call (sub-millisecond) so no second cache layer exists.
 pub fn collect_usage() -> Result<UsageSummary, AppError> {
-    let today = chrono::Local::now().date_naive();
-    let scope = UsageScope {
-        start_date: (today - chrono::Duration::days(PROD_WINDOW_DAYS))
-            .format("%Y-%m-%d")
-            .to_string(),
-        end_date: today.format("%Y-%m-%d").to_string(),
-        time_zone: crate::usage::state::system_time_zone(),
-    };
-    collect_usage_for_scope(&scope)
+    collect_usage_for_scope(&UsageScope::current(7))
 }
 
 /// Runs the production worker for one already-captured local date/time-zone
@@ -322,15 +310,7 @@ pub fn collect_usage_for_scope(scope: &UsageScope) -> Result<UsageSummary, AppEr
 /// Public for the production-path verification suite (request shape audit and
 /// single-flight tests); it is a pure builder with no side effects.
 pub fn production_snapshot_request() -> CollectorSnapshotRequestV1 {
-    let today = chrono::Local::now().date_naive();
-    let scope = UsageScope {
-        start_date: (today - chrono::Duration::days(PROD_WINDOW_DAYS))
-            .format("%Y-%m-%d")
-            .to_string(),
-        end_date: today.format("%Y-%m-%d").to_string(),
-        time_zone: crate::usage::state::system_time_zone(),
-    };
-    production_snapshot_request_for_scope(&scope)
+    production_snapshot_request_for_scope(&UsageScope::current(7))
 }
 
 pub fn production_snapshot_request_for_scope(scope: &UsageScope) -> CollectorSnapshotRequestV1 {

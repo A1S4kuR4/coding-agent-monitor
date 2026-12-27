@@ -178,6 +178,12 @@ function main() {
 			manifest.has("patches/0002-cam-downstream-v20.0.20.patch") &&
 			manifest.has("patches/0003-pricing-refresh-test.patch"),
 	);
+	const claude = (name) => tracked.get(`rust/adapters/claude/src/${name}.rs`)?.toString("utf8") ?? "";
+	check(
+		"Claude JSONL whitespace patch covers both loaders",
+		manifest.has("patches/0005-claude-jsonl-whitespace.patch") &&
+			["daily", "lib"].every((name) => claude(name).includes("has_usage_object(line, &usage_key)")),
+	);
 	const coreLib = tracked.get("rust/crates/ccusage-core/src/lib.rs")?.toString("utf8") ?? "";
 	check(
 		"antigravity registered in BUILT_IN_AGENT_NAMES",

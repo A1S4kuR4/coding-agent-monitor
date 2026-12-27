@@ -1,5 +1,5 @@
 import type { DailyUsage } from "../../types/usage";
-import type { Language } from "./i18n";
+import type { Dict, Language } from "./i18n";
 import { dictFor } from "./i18n";
 import { sortAgents } from "./agents";
 import { formatDelta, type DeltaBasis } from "./formatDelta";
@@ -49,8 +49,21 @@ export function allDayAriaLabel(
   return parts.join(" ");
 }
 
-/** Accessible description of a day in single-agent mode: full date, the agent
- * name and its value, its share of the day, and its own day-over-day delta. */
+/** Weekly buckets may span fewer than seven days. Use the same denominator
+ * and period label in the tooltip, pinned panel and accessible name. */
+export function agentShareLabel(
+  value: number,
+  total: number,
+  basis: DeltaBasis,
+  d: Dict,
+): string {
+  const pct = (total > 0 ? (value / total) * 100 : 0).toFixed(1);
+  return basis === "previous-week"
+    ? d.tooltipOfPeriod(pct.replace(/\.0$/, ""))
+    : d.tooltipOfDay(pct);
+}
+
+/** Accessible description of a single agent's share and change over time. */
 export function agentDayAriaLabel(
   day: DailyUsage,
   agentId: string,
@@ -62,11 +75,11 @@ export function agentDayAriaLabel(
   const d = dictFor(lang);
   const agent = day.agents.find((a) => a.id === agentId);
   const value = agent?.tokens ?? 0;
-  const share = day.totalTokens > 0 ? (value / day.totalTokens) * 100 : 0;
+  const share = agentShareLabel(value, day.totalTokens, basis, d);
   const name = agent?.displayName ?? agentId;
   const delta = formatDelta(value, prevAgentValue, lang, basis);
   const parts = [
-    `${dateLabel ?? fullDate(lang, day.date)}, ${d.ariaAgentOfDay(name, formatTokens(value), share.toFixed(1))}`,
+    `${dateLabel ?? fullDate(lang, day.date)}, ${d.ariaFilteredAgent(name, formatTokens(value), share)}`,
   ];
   if (delta.label) parts.push(delta.label);
   return parts.join(" ");

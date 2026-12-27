@@ -1309,18 +1309,64 @@ describe("T07 on-demand history", () => {
       container.querySelector(".trend-day.selected .trend-date")?.textContent,
     ).toBe("08/24");
   });
-  it("shows history failure without zero results and recovers on retry", async () => {
+  it.each(["en-US", "zh-CN"])("R4 distinguishes empty, missing and free costs in every view (%s)", async (locale) => {
+    setNavigatorLanguage(locale);
+    const zh = locale === "zh-CN";
+    const h = historyFixture();
+    const active = summary(13_590_000).today;
+    // Weeks 1–3 cover empty, unpriced and explicitly free usage. Repeat all
+    // three within the final seven days so daily views share the same input.
+    for (const index of [7, 14, 24, 25]) {
+      const missing = index === 7 || index === 24;
+      h.days[index] = {
+        ...active,
+        date: h.days[index].date,
+        estimatedCostUsd: missing ? null : 0,
+        costUnknownReason: missing ? "missingModelPricing" : null,
+      };
+    }
+    tauri.fetch.mockResolvedValue(failedState({
+      collectedAt: h.collectedAt, today: h.days[29], last7Days: h.days.slice(-7), coverage: h.coverage,
+    }, true));
+    tauri.history.mockResolvedValue(h);
+    const { container } = render(<App />);
+    const month = await screen.findByRole("button", { name: zh ? "30 天" : "30 days" });
+    const checkCosts = (first: number) => {
+      const bars = container.querySelectorAll(".trend-day");
+      for (const [offset, label] of [
+        zh ? "预估成本不适用" : "Est. cost N/A",
+        zh ? "缺少模型价格" : "missing model prices",
+        zh ? "预估成本 $0.00" : "Est. cost $0.00",
+      ].entries()) {
+        fireEvent.click(bars[first + offset]);
+        const text = container.querySelector(".day-detail")?.textContent;
+        expect(text).toContain(label);
+        if (offset !== 2) expect(text).not.toContain("$0.00");
+      }
+      expect(container.querySelector(".stale-banner button")?.textContent).toBe(zh ? "重试" : "Retry");
+    };
+    checkCosts(0);
+    fireEvent.click(month);
+    const daily = await screen.findByRole("button", { name: zh ? "按日" : "By day" });
+    checkCosts(0);
+    fireEvent.click(daily);
+    checkCosts(23);
+  });
+
+  it.each(["en-US", "zh-CN"])("R4 shows history failure without zero results and recovers on retry (%s)", async (locale) => {
+    setNavigatorLanguage(locale);
+    const zh = locale === "zh-CN";
     const h = historyFixture();
     tauri.fetch.mockResolvedValue(collectionState({ collectedAt: h.collectedAt,
       today: h.days[29], last7Days: h.days.slice(-7), coverage: h.coverage }));
     tauri.history.mockRejectedValueOnce(new Error("private source text"));
     tauri.history.mockResolvedValueOnce(h);
     const { container } = render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: "30 days" }));
-    await screen.findByText("History could not be loaded.");
+    fireEvent.click(await screen.findByRole("button", { name: zh ? "30 天" : "30 days" }));
+    await screen.findByText(zh ? "历史查询失败。" : "History could not be loaded.");
     expect(container.textContent).not.toContain("private source text");
     expect(container.querySelectorAll(".trend-day")).toHaveLength(0);
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    fireEvent.click(screen.getByRole("button", { name: zh ? "重试" : "Retry" }));
     // Recovery renders the week-bucket default view (five scroll-free bars).
     await waitFor(() => expect(container.querySelectorAll(".trend-day")).toHaveLength(5));
   });

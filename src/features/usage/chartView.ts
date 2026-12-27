@@ -218,13 +218,14 @@ function mergeModels(target: ModelUsageList, models: ModelUsageList): void {
 function mergeCost(
   days: DailyUsage[],
 ): { usd: number | null; reason: CostUnknownReason | null } {
-  let sum = 0;
+  // An empty bucket has no estimate. Only a priced day can establish $0.
+  let sum: number | null = null;
   for (const day of days) {
-    if (day.estimatedCostUsd !== null) {
-      sum += day.estimatedCostUsd;
-      continue;
+    if (day.totalTokens === 0) continue;
+    if (day.estimatedCostUsd === null) {
+      return { usd: null, reason: "missingModelPricing" };
     }
-    if (day.totalTokens > 0) return { usd: null, reason: "missingModelPricing" };
+    sum = (sum ?? 0) + day.estimatedCostUsd;
   }
   return { usd: sum, reason: null };
 }

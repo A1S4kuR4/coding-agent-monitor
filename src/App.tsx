@@ -56,7 +56,7 @@ import {
   effectiveAgentFilter,
   visibleFilterAgents,
 } from "./features/usage/trendFilter";
-import { allDayAriaLabel, agentDayAriaLabel, fullDate } from "./features/usage/tooltipLabel";
+import { allDayAriaLabel, agentDayAriaLabel, agentShareLabel, fullDate } from "./features/usage/tooltipLabel";
 import { dictFor, systemLanguage, type Dict, type Language } from "./features/usage/i18n";
 
 function shortDate(date: string): string {
@@ -317,14 +317,14 @@ function DayDetailContent({
       ? (prevDay.agents.find((a) => a.id === filter)?.tokens ?? 0)
       : undefined;
     const selDelta = formatDelta(selValue, selPrev, lang, basis);
-    const share = day.totalTokens > 0 ? (selValue / day.totalTokens) * 100 : 0;
+    const share = agentShareLabel(selValue, day.totalTokens, basis, d);
     return (
       <>
         <p className="tooltip-date">{dateLabel ?? fullDate(lang, day.date)}</p>
         <p className="tooltip-total">
           {filterName}: {formatTokens(selValue)}
         </p>
-        <p className="tooltip-share">{d.tooltipOfDay(share.toFixed(1))}</p>
+        <p className="tooltip-share">{share}</p>
         {selDelta?.label && (
           <p className={`tooltip-delta ${deltaClass(selDelta.kind)}`}>{selDelta.label}</p>
         )}
@@ -1262,7 +1262,12 @@ function App() {
                   {history.scope.startDate} – {history.scope.endDate} · {relativeTime(history.collectedAt, new Date(), lang)}
                 </summary>
                 <p>{history.scope.startDate} – {history.scope.endDate} · {history.scope.timeZone} · {d.historyIncludesToday}</p>
-                <p>{relativeTime(history.collectedAt, new Date(), lang)} · {costDisplay(history.estimatedCostUsd, null, history.days.some(day => day.totalTokens > 0), lang).text}</p>
+                <p>
+                  {relativeTime(history.collectedAt, new Date(), lang)} ·{" "}
+                  {d.allAgentsCost(costDisplay(
+                    history.estimatedCostUsd, null, history.days.some(day => day.totalTokens > 0), lang,
+                  ).text)}
+                </p>
                 {(!historyIsCurrent || historyExpired) && <p>{d.historyOld}</p>}
               </details>
             )}
@@ -1500,7 +1505,7 @@ function App() {
               <div
                 className="day-detail"
                 role="region"
-                aria-label={d.dayDetailRegion}
+                aria-label={weekMode ? d.periodDetailRegion : d.dayDetailRegion}
               >
                 {/* Fixed-position close (review C2): the pin's dismissal lives
                     in the panel it belongs to, so the heading row never
@@ -1525,7 +1530,11 @@ function App() {
                   basis={deltaBasisFor(selectedIndex)}
                   dateLabel={weekMode ? seriesDateLabel(selected) : undefined}
                 />
-                <p>{costDisplay(selected.estimatedCostUsd, selected.costUnknownReason, selected.totalTokens > 0, lang).text}</p>
+                <p>
+                  {d.allAgentsCost(costDisplay(
+                    selected.estimatedCostUsd, selected.costUnknownReason, selected.totalTokens > 0, lang,
+                  ).text)}
+                </p>
                 <p>{weekMode ? d.selectedWeekAll : d.selectedDayAll}</p>
                 <BreakdownList total={selected.totalTokens} breakdown={selected.tokenBreakdown} d={d} />
                 {sortAgents(selected.agents).map(agent => <details key={agent.id} className="history-models">
