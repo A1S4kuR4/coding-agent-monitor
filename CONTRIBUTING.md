@@ -17,7 +17,7 @@ The detailed architecture and scope constraints are in `AGENTS.md` and
 
 ## Development setup
 
-Requirements: Windows 11 x64, Node.js 20 or newer, pnpm 10.33.0, Rust stable,
+Requirements: Windows 11 x64, Node.js 24 LTS (or 22.18+ on the 22.x line), pnpm 10.33.0, Rust stable,
 and the Tauri 2 Windows prerequisites (MSVC build tools and WebView2).
 Windows 10 and full GUI use under a non-ASCII Windows profile are unverified;
 see the [v0.3 support decisions](docs/V0.3_RELEASE_GATE_DECISION.md).
