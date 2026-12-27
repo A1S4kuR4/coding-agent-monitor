@@ -4,10 +4,11 @@ This checklist separates publishing the source repository from distributing a
 Windows installer. The source can be published before every installer gate is
 closed, provided the repository is clearly marked pre-release.
 
-[v0.5.3](https://github.com/A1S4kuR4/coding-agent-monitor/releases/tag/v0.5.3)
-is the current Windows 11 x64 release. The [verification record](V0.5.3_RELEASE_VERIFICATION.md)
+[v0.5.4](https://github.com/A1S4kuR4/coding-agent-monitor/releases/tag/v0.5.4)
+is the current Windows 11 x64 release. The [verification record](V0.5.4_RELEASE_VERIFICATION.md)
 covers both installers, checksums, public asset verification and coverage limits.
-The previous release was [v0.5.2](https://github.com/A1S4kuR4/coding-agent-monitor/releases/tag/v0.5.2).
+See the [accuracy follow-up](V0.5.4_ACCURACY_VERIFICATION.md) for input compatibility.
+The previous release was [v0.5.3](https://github.com/A1S4kuR4/coding-agent-monitor/releases/tag/v0.5.3).
 The preparation and v0.1/v0.2
 sections below retain dated evidence (including old sidecar packaging and audit
 counts). They are not current setup instructions or fresh security scans. Use
@@ -226,3 +227,10 @@ did not rebuild, reinstall, or re-run the historical acceptance/security suite.
 - [x] Verify 209 vendored files against pinned sources and replay both remapped installer payloads.
 - [x] Publish both unsigned Windows x64 installers and the matching checksum file. Verify all three re-downloaded files.
 - [x] Verify the current-user NSIS upgrade from v0.5.2. See the [verification record](V0.5.3_RELEASE_VERIFICATION.md) for the distinct unrun Windows scenarios.
+
+## v0.5.4 release record (2026-12-27 UTC+8)
+
+- [x] Verify [PR #36](https://github.com/A1S4kuR4/coding-agent-monitor/pull/36) and main CI, merge tree and annotated tag.
+- [x] Reproduce 211 vendor files. Verify both Windows x64 installer payloads from a clean target and replay synthetic 7-day and 30-day queries.
+- [x] Publish both unsigned installers and SHA256SUMS.txt. Verify draft and public downloads.
+- [x] Verify an in-place current-user NSIS upgrade from v0.5.3. See [coverage limits and results](V0.5.4_RELEASE_VERIFICATION.md).

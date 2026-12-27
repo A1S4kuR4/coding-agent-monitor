@@ -11,14 +11,14 @@ v20.0.20 的采集源码与 Antigravity 的 downstream 移植直接编译进产�
 
 > 不打开命令行，也能随时查看本机 Coding Agent 今天用了多少 Token。
 
-> **当前版本为 v0.5.3**。从
-> [GitHub Release](https://github.com/A1S4kuR4/coding-agent-monitor/releases/tag/v0.5.3)
+> **当前版本为 v0.5.4**。从
+> [GitHub Release](https://github.com/A1S4kuR4/coding-agent-monitor/releases/tag/v0.5.4)
 > 下载 NSIS 或 MSI 安装包。仅支持 Windows 11 x64，安装包未签名。请核对随附的 SHA-256 校验值。
-> v0.5.3 修复 Claude Code 和 Claude Desktop 日志漏计、切换时区后沿用旧日期的问题，
-> 并明确周占比和全部 Agent 成本的范围。刷新后历史统计可能上升，系统时区变化可能延迟数分钟生效。
-> 缺价时完整费用仍不可用。部分记录被跳过时成功页面仍不显示提示，用量可能偏低。
-> MSI 可能沿用上次的安装目录。本轮未完成隔离安装、真实切区、睡眠唤醒及非 ASCII 用户目录的完整 GUI 验证。
-> 详见[验证记录](docs/V0.5.3_RELEASE_VERIFICATION.md)与[发行说明](docs/V0.5.3_RELEASE_NOTES.md)。
+> 30 天历史查询会提示等待时长，支持单独刷新、键盘选日期和查看不满一周的实际天数。
+> 修复部分 Codex JSONL 空白和 Claude 小数秒精度导致的漏计，刷新后统计可能上升。
+> 大型日志的采集仍可能耗时。缺价时完整费用不可用，部分记录被跳过时用量可能偏低。
+> 升级请沿用原安装包类型。MSI 可能沿用上次的安装目录。
+> 详见[发行说明](docs/V0.5.4_RELEASE_NOTES.md)、[验证记录](docs/V0.5.4_RELEASE_VERIFICATION.md)与[统计复验](docs/V0.5.4_ACCURACY_VERIFICATION.md)。
 
 ## v0.4.0 本地候选包（历史记录）
 
@@ -90,7 +90,7 @@ Codex
 - 可展开的模型 Token 明细，以及来源明确的 reasoning 和未分类余量说明。
 - 最近 7 天趋势，按需切换最近 30 天；均包含查询当日，按本地时区日历日分桶。
   全部 Agent 堆叠展示或单 Agent 筛选；点击某日查看 Token 构成和已有模型明细，今日摘要独立显示。
-  30 日图表内部横向滚动，保留日期、绝对数值和键盘详情。成功采集跳过可恢复记录时，
+  30 日可按周查看或切到按日横向滚动。用方向键、Home 和 End 移动焦点，Enter 查看明细，Escape 关闭。成功采集跳过可恢复记录时，
   界面不显示覆盖提示；公共摘要仍保留诊断数据，显示的用量可能只包含已接受记录。
   成功查询缺日补零只表示没有记录；全范围任一有用量日成本未知时不显示部分成本总额。
   30 日仅用户查看/手动刷新时采集，托盘后台与跨重启快照仍保持七日范围。
@@ -234,9 +234,9 @@ Rust 采集源码 vendored 进本仓库（含可审计的补丁与定价快照�
 
 # 项目状态
 
-> 已发布版本为 `0.5.3`。发布资产与校验记录见
-> [发布清单](docs/OPEN_SOURCE_RELEASE_CHECKLIST.md)；本轮实际结果见
-> [v0.5.3 验证记录](docs/V0.5.3_RELEASE_VERIFICATION.md)。
+> 已发布版本为 `0.5.4`。安装包与校验结果见
+> [发布清单](docs/OPEN_SOURCE_RELEASE_CHECKLIST.md)与
+> [v0.5.4 验证记录](docs/V0.5.4_RELEASE_VERIFICATION.md)。
 
 v0.3 的主要变化：采集从外部 ccusage sidecar 切换为 vendored 源码 + 单 EXE 隔离
 worker，并对 17 个 Agent 完成非空 fixture 对照；reasoning 分类精度提升；缺价成本语义修正为
