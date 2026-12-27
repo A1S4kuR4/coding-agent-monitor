@@ -907,6 +907,10 @@ button:hover {
 
 /* Secondary metadata row (estimated cost · cached share) — Mono, tabular. */
 .meta {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  column-gap: 0.5em;
   margin: 0 0 var(--space-4);
   color: var(--ink-3);
   font-family: var(--font-mono);
@@ -919,17 +923,98 @@ button:hover {
   opacity: 0.6;
 }
 
-/* Cost states other than a priced value (unavailable / N/A) keep the same
-   quiet metadata styling; the copy itself carries the distinction. */
-.meta-cost-unknown {
-  opacity: 0.85;
+.meta-cost,
+.agent-cost,
+.range-cost,
+.selected-cost {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--ink-2);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
 }
 
-/* A2: the negative cost state demotes to a short quiet mark; the full reason
-   rides on the title tooltip and in the statistics explainer. */
-.cost-na {
-  cursor: help;
-  border-bottom: 1px dotted var(--ink-3);
+.agent-cost,
+.range-cost,
+.selected-cost {
+  margin-block: var(--space-1);
+  font-size: 0.78rem;
+}
+
+.range-cost { margin-block: 0; }
+
+.missing-price {
+  color: var(--terracotta);
+  font-size: 0.78rem;
+  font-weight: 500;
+}
+
+.cost-info {
+  display: inline-block;
+  max-width: 100%;
+}
+
+.cost-trigger {
+  max-width: 100%;
+  min-height: 24px;
+  border: none;
+  background: none;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.cost-trigger:hover,
+.cost-trigger:focus-visible {
+  color: var(--ink);
+  text-decoration-style: solid;
+}
+
+.cost-popup {
+  position: fixed;
+  z-index: 55;
+  box-sizing: border-box;
+  width: min(22rem, calc(100vw - 32px));
+  max-height: min(16rem, calc(50vh - 32px));
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-3);
+  background: var(--surface-tooltip);
+  border: 1px solid var(--hairline);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 16%);
+  border-radius: var(--radius);
+  font: 0.84rem/1.5 var(--font-sans);
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+
+.cost-popup > * {
+  display: block;
+}
+
+.cost-popup strong {
+  color: var(--ink);
+}
+
+.cost-popup strong:not(:first-child),
+.cost-share {
+  margin-top: var(--space-2);
+}
+
+.cost-popup ul {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+  font-family: var(--font-mono);
+}
+
+.cost-popup li + li {
+  border-top: 1px solid var(--hairline);
 }
 
 /* Secondary actions (marks doc §3): quiet underlined text. The only solid

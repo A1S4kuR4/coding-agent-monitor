@@ -108,7 +108,7 @@ const en = {
     " = cache read ÷ (input + cache read + cache creation). Output tokens are not part of this denominator.",
   aboutCost: "Estimated cost",
   aboutCostBody:
-    " is a reference estimate computed from token counts using the offline price table bundled with the app. It is not a bill, subscription charge, or account credit or limit. When a contributing model has no price, the cost shows as unavailable instead of a partial sum or a fake $0.00. When there is no usage, cost is N/A; $0.00 is reserved for usage with a complete zero-cost estimate.",
+    " is a reference estimate computed from token counts using the offline price table bundled with the app. It is not a bill, subscription charge, or account credit or limit. Partial estimates include only known costs. Tokens without prices still count towards usage. With no usage, cost is N/A. $0.00 means the priced portion is free. The trend and its estimates follow the selected agent. Today always includes all agents.",
   last7Days: "Last 7 Days",
   total: (n: string) => `Total ${n}`,
   filterByAgent: "Filter by agent",
@@ -177,15 +177,21 @@ const en = {
   compCollapse: "Collapse detail",
   compBarLabel: "Today's token composition — activate to toggle the detail rows",
   closeDetail: "Close details",
-  // 30-day week aggregation (review B2) and the cost negative-state demotion
-  // (review A2). The short cost mark keeps the full reason in the tooltip and
-  // the statistics explainer; the three cost states never collapse into one.
   aggMode: "Aggregation",
   aggWeek: "By week",
   aggDay: "By day",
   scaleAllWeek:
     "Bar height scales to the busiest week of the window; filtering rescales the chart.",
-  costNa: "Cost n/a ⓘ",
+  costPartial: (usd: string) => `Est. cost ${usd} (partial)`,
+  costMissingShort: "Cost · missing model prices",
+  costDetails: "Cost details",
+  costPartialNote: "Only known charges are included. All tokens count towards usage.",
+  costMissingNote: "Tokens still count towards usage. A price is missing from the local table.",
+  costUnknownNote: "This snapshot has no reliable estimate. Refresh to check for updated details.",
+  costNoModels: "Model IDs are unavailable in this snapshot.",
+  costShare: (share: string) => `Priced tokens · ${share} of usage`,
+  costModels: "Missing prices",
+  missingPrice: "Missing price",
   selectedWeekAll: "Selected week · token and model details (all agents)",
   closeNoticeTitle: "Still running in the tray",
   closeNoticeBody:
@@ -271,7 +277,7 @@ const zhCN: Dict = {
   aboutCacheBody: " = 缓存读取 ÷（输入 + 缓存读取 + 缓存创建）。输出 Token 不在该分母中。",
   aboutCost: "预估成本",
   aboutCostBody:
-    "是基于 Token 数量、使用应用内置离线价格表计算的参考估算，不是账单、订阅费用，也不是账户额度或限额。当任一贡献模型缺少价格时，成本显示为不可用，而不是部分合计或伪造的 $0.00。没有用量时，成本标为不适用；仅当有用量且完整估算为零时才显示 $0.00。",
+    "是基于 Token 数量、使用应用内置离线价格表计算的参考估算，不是账单、订阅费用，也不是账户额度或限额。部分估算仅含可确认的金额，缺价的 Token 仍计入用量。没有用量时成本不适用，$0.00 表示已计价部分费用为零。趋势及其成本随 Agent 筛选变化，今日摘要始终包含全部 Agent。",
   last7Days: "最近 7 天",
   total: (n: string) => `合计 ${n}`,
   filterByAgent: "按 Agent 筛选",
@@ -337,7 +343,16 @@ const zhCN: Dict = {
   aggWeek: "按周",
   aggDay: "按日",
   scaleAllWeek: "柱高按窗口内最大周缩放；切换筛选会重新缩放。",
-  costNa: "成本 n/a ⓘ",
+  costPartial: (usd: string) => `预估成本 ${usd}（部分）`,
+  costMissingShort: "成本 · 缺少模型价格",
+  costDetails: "成本详情",
+  costPartialNote: "仅含可确认的费用。所有 Token 仍计入用量。",
+  costMissingNote: "本地价格表缺少对应价格，Token 仍计入用量。",
+  costUnknownNote: "此快照没有可靠的费用估算，可刷新查看最新明细。",
+  costNoModels: "此快照不含缺价模型 ID。",
+  costShare: (share: string) => `已计价 Token 占用量的 ${share}`,
+  costModels: "缺价模型",
+  missingPrice: "缺价",
   selectedWeekAll: "所选周 · 当周 Token 与模型明细（全部 Agent）",
   closeNoticeTitle: "仍在托盘运行",
   closeNoticeBody:

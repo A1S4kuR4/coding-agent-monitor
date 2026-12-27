@@ -633,20 +633,73 @@ test.describe("dark theme", () => {
   });
 });
 
+for (const locale of ["en-US", "zh-CN"]) {
+  test.describe(`partial cost · ${locale}`, () => {
+    test.use({ locale, colorScheme: locale === "en-US" ? "dark" : "light" });
+    test("long model IDs, keyboard dismissal and pointer access at 420px", async ({ page }) => {
+      const zh = locale === "zh-CN";
+      const state = structuredClone(e2eFixture);
+      const day = state.snapshot!.summary.today;
+      const ids = Array.from({ length: 20 }, (_, i) => `missing-${"x".repeat(90)}-${i}`);
+      day.estimatedCostUsd = null;
+      day.knownCostUsd = 0.0091;
+      day.costUnknownReason = "missingModelPricing";
+      day.pricedTokenShare = 0.625;
+      day.missingPricingModels = ids.map(modelName => ({ agentId: "codex", modelName }));
+      await bootWithState(page, state, 420, 630);
+      const trigger = page.locator(".meta-cost button");
+      const popup = page.locator(".meta-cost [role=region]");
+      await expect(trigger).toContainText(zh ? "预估成本 $0.0091（部分）" : "Est. cost $0.0091 (partial)");
+      await expect(trigger).toHaveAccessibleName(zh ? /成本详情/ : /Cost details/);
+      await trigger.focus();
+      await expect(trigger).toHaveAttribute("aria-expanded", "true");
+      await expect(popup).toContainText("62.5%");
+      await expect(popup.locator("li").last()).toHaveText(`codex · ${ids.at(-1)}`);
+      const layout = await popup.evaluate(el => {
+        const rect = el.getBoundingClientRect();
+        return {
+          fits: rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight,
+          wraps: el.scrollWidth <= el.clientWidth && document.documentElement.scrollWidth <= innerWidth,
+          scrolls: el.scrollHeight > el.clientHeight,
+        };
+      });
+      expect(layout).toEqual({ fits: true, wraps: true, scrolls: true });
+      await trigger.press("Enter");
+      await page.keyboard.press("Tab");
+      await expect(popup).toBeFocused();
+      await page.keyboard.press("End");
+      await expect.poll(() => popup.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+      await page.keyboard.press("Escape");
+      await expect(trigger).toBeFocused();
+      await expect(trigger).toHaveAttribute("aria-expanded", "false");
+      await trigger.press("Space");
+      await expect(popup).toBeVisible();
+      await page.keyboard.press("Tab");
+      await page.keyboard.press("Tab");
+      await expect(popup).toHaveCount(0);
+      await trigger.hover();
+      await popup.hover();
+      await expect(popup).toBeVisible();
+      await trigger.click();
+      await page.mouse.move(4, 4);
+      await expect(popup).toBeVisible();
+      await page.locator(".total").click();
+      await expect(popup).toHaveCount(0);
+    });
+  });
+}
+
 test.describe("statistics transparency (T02)", () => {
-  test("a missing-price day demotes to the short mark and keeps the reason on the tooltip", async ({ page }) => {
+  test("a legacy missing-price day names the reason without fabricating model IDs", async ({ page }) => {
     const state = structuredClone(e2eFixture);
     state.snapshot!.summary.today.estimatedCostUsd = null;
     state.snapshot!.summary.today.costUnknownReason = "missingModelPricing";
     await bootWithState(page, state);
-    // A2: a quiet short mark in the meta slot; the concrete reason stays on
-    // the title tooltip. Never a fake $0.00.
-    const mark = page.locator(".meta-cost");
-    await expect(mark).toHaveText("Cost n/a ⓘ");
-    await expect(mark).toHaveAttribute(
-      "title",
-      "Est. cost unavailable — missing model prices",
-    );
+    const mark = page.locator(".meta-cost button");
+    await expect(mark).toHaveText("Cost · missing model prices ⓘ");
+    await expect(mark).toHaveAccessibleName(/Est. cost unavailable — missing model prices/);
+    await mark.hover();
+    await expect(page.locator(".cost-popup")).toContainText("Model IDs are unavailable");
     await expect(page.locator(".meta")).not.toContainText("$0.00");
   });
 
@@ -672,10 +725,9 @@ test.describe("statistics transparency (T02)", () => {
       zeroDay(day);
     }
     await bootWithState(page, state);
-    // A2 short mark; the title carries the N/A reason.
     const mark = page.locator(".meta-cost");
-    await expect(mark).toHaveText("Cost n/a ⓘ");
-    await expect(mark).toHaveAttribute("title", "Est. cost N/A — no usage");
+    await expect(mark).toHaveText("Est. cost N/A — no usage");
+    await expect(mark.locator("button")).toHaveCount(0);
     await expect(page.locator(".empty-state")).toContainText(
       "No agent usage was found for",
     );
@@ -825,10 +877,9 @@ test.describe("Chinese UI (zh-CN system locale)", () => {
       ],
     };
     await bootWithState(page, state);
-    // A2: 短标记 + tooltip 保留完整原因。
-    const mark = page.locator(".meta-cost");
-    await expect(mark).toHaveText("成本 n/a ⓘ");
-    await expect(mark).toHaveAttribute("title", "预估成本不可用 — 缺少模型价格");
+    const mark = page.locator(".meta-cost button");
+    await expect(mark).toHaveText("成本 · 缺少模型价格 ⓘ");
+    await expect(mark).toHaveAccessibleName(/预估成本不可用 — 缺少模型价格/);
     await expect(page.locator(".coverage-banner")).toHaveCount(0);
     const body = await page.evaluate(() => document.body.textContent ?? "");
     expect(body).not.toContain("覆盖可能不完整");
@@ -1384,7 +1435,7 @@ for (const locale of ["en-US", "zh-CN"]) {
   test.describe(`R5 trend scope (${locale})`, () => {
     test.use({ locale });
 
-    test("filtered shares name the period, while estimates cover all agents", async ({ page }) => {
+    test("trend estimates follow the period and agent while today stays global", async ({ page }) => {
       const zh = locale === "zh-CN";
       const state = structuredClone(e2eFixture);
       const summary = state.snapshot!.summary;
@@ -1403,6 +1454,7 @@ for (const locale of ["en-US", "zh-CN"]) {
           cacheReadShare: 0,
           agents: summary.last7Days[1].agents.map((agent) => ({
             ...agent, tokens: agent.id === "codex" ? codex : 500 - codex, models: [],
+            estimatedCostUsd: agent.id === "codex" ? 0.5 : 2,
           })),
         };
       });
@@ -1419,10 +1471,15 @@ for (const locale of ["en-US", "zh-CN"]) {
       const detail = page.locator(".day-detail");
       const daily = zh ? "占当日 30.0%" : "30.0% of day";
       const weekly = zh ? "占所选时段 20%" : "20% of the selected period";
-      const cost = zh ? "全部 Agent · 预估成本 $" : "All agents · Est. cost $";
+      const all = zh ? "全部 Agent · 预估成本 $" : "All agents · Est. cost $";
+      const cost = zh ? "Codex · 预估成本 $" : "Codex · Est. cost $";
+      await expect(detail.locator(".selected-cost")).toHaveText(all + "2.50");
+      await expect(page.locator(".range-cost")).toHaveText(all + "5.00");
       await page.locator(".filter-tab", { hasText: "Codex" }).click();
       await expect(detail).toContainText(daily);
-      await expect(detail).toContainText(cost + "2.50");
+      await expect(detail.locator(".selected-cost")).toHaveText(cost + "0.50");
+      await expect(page.locator(".range-cost")).toHaveText(cost + "1.00");
+      await expect(page.locator(".meta-cost")).toContainText("$2.50");
       await page.getByRole("button", { name: zh ? "30 天" : "30 days", exact: true }).click();
       await expect(bars).toHaveCount(5);
       await expect(bars.nth(3)).toHaveAccessibleName(
@@ -1443,16 +1500,20 @@ for (const locale of ["en-US", "zh-CN"]) {
       await expect(detail).toHaveAccessibleName(zh ? "所选时段详情" : "Selected period details");
       await expect(detail).toContainText(weekly);
       await expect(detail).toContainText(partial);
-      await expect(detail).toContainText(cost + "5.00");
+      await expect(detail.locator(".selected-cost")).toHaveText(cost + "1.00");
       await expect(detail.locator(".tooltip-delta")).toHaveCount(0);
       await page.locator(".history-meta summary").click();
-      await expect(page.locator(".history-meta")).toContainText(cost + "25.00");
+      await expect(page.locator(".history-meta")).not.toContainText("$");
+      await expect(page.locator(".range-cost")).toHaveText(cost + "5.00");
       await page.getByRole("button", { name: zh ? "按日" : "By day", exact: true }).click();
       await expect(bars).toHaveCount(30);
       await expect(last).toHaveAccessibleName(zh ? /占当日 30\.0%/ : /30\.0% of day/);
       await last.click();
       await expect(detail).toContainText(daily);
-      await expect(detail).toContainText(cost + "2.50");
+      await expect(detail.locator(".selected-cost")).toHaveText(cost + "0.50");
+      await page.locator(".filter-tab").first().click();
+      await expect(page.locator(".range-cost")).toHaveText(all + "25.00");
+      await expect(detail.locator(".selected-cost")).toHaveText(all + "2.50");
     });
   });
 }

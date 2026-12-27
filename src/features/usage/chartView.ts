@@ -1,5 +1,6 @@
-import type { AgentUsage, CostUnknownReason, DailyUsage } from "../../types/usage";
+import type { AgentUsage, DailyUsage } from "../../types/usage";
 import { agentMeta, compareByMeta, sortAgents } from "./agents";
+import { combineAgentCosts, combineDailyCosts } from "./costSummary";
 import { cacheInputShare } from "./cacheInputShare";
 
 /**
@@ -214,24 +215,6 @@ function mergeModels(target: ModelUsageList, models: ModelUsageList): void {
   }
 }
 
-/** A day with usage but no price poisons the whole bucket's estimate: the sum
- * would be a partial cost masquerading as a total, so the bucket reports the
- * same honest three-state semantics as a single day. */
-function mergeCost(
-  days: DailyUsage[],
-): { usd: number | null; reason: CostUnknownReason | null } {
-  // An empty bucket has no estimate. Only a priced day can establish $0.
-  let sum: number | null = null;
-  for (const day of days) {
-    if (day.totalTokens === 0) continue;
-    if (day.estimatedCostUsd === null) {
-      return { usd: null, reason: "missingModelPricing" };
-    }
-    sum = (sum ?? 0) + day.estimatedCostUsd;
-  }
-  return { usd: sum, reason: null };
-}
-
 function mergeBucket(days: DailyUsage[]): WeekUsage {
   const agents = new Map<string, AgentUsage>();
   const breakdown = {
@@ -270,15 +253,17 @@ function mergeBucket(days: DailyUsage[]): WeekUsage {
       mergeModels(existing.models, agent.models);
     }
   }
-  const cost = mergeCost(days);
+  for (const agent of agents.values()) {
+    const rows = days.flatMap(day => day.agents.filter(row => row.id === agent.id));
+    Object.assign(agent, combineAgentCosts(rows));
+  }
   return {
     date: days[0].date,
     dateEnd: days[days.length - 1].date,
     dayCount: days.length,
     totalTokens,
     tokenBreakdown: breakdown,
-    estimatedCostUsd: cost.usd,
-    costUnknownReason: cost.reason,
+    ...combineDailyCosts(days),
     // Same denominator口径 as everywhere else (cacheRead ÷ input+cacheRead+
     // cacheCreation), recomputed from the merged counts.
     cacheReadShare: cacheInputShare(
