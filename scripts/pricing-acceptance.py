@@ -74,7 +74,7 @@ def run(exe, env, home, label, agent, records, days):
 
 
 def cases():
-    # Explicit nanoUSD expectations. Input includes cache reads. Every example has 20 output tokens.
+    # Explicit nanoUSD expectations. Input includes cache reads. SOL-01..10 each have 20 output tokens.
     for i, (total, read, fast, nano) in enumerate([
         (500, 0, False, 1200000), (500, 100, False, 1010000), (500, 500, False, 250000),
         (271999, 0, False, 544198000), (272000, 0, False, 544200000),
@@ -93,9 +93,12 @@ def cases():
     yield "three", "codex", trio, (1560, 9100000, [])
     yield "partial", "codex", trio+[codex(UNPRICED)], (2080, 9100000, [UNPRICED])
     yield "unknown", "codex", [codex(UNPRICED)], (520, None, [UNPRICED])
-    for name, price in [("gpt-6.2-astra", 4800000), ("gpt-6.1-terra", 600000),
+    for name, price in [("gpt-6.1-sol", 1200000), ("gpt-6.2-astra", 4800000), ("gpt-6.1-terra", 600000),
                         ("gpt-6-luna", 60000), (ASTRA, 4800000), ("gpt-5.5", 3100000)]:
         yield name, "codex", [codex(name)], (520, price, [])
+    for name, price in [("gpt-6.1-sol", 2169008000), ("gpt-6.2-astra", 8676032000),
+                        ("gpt-6.1-terra", 1084504000)]:
+        yield name+"-tier", "codex", [codex(name, 272001, 1000, True)], (272021, price, [])
     # These are model-lookup probes via a supported token format, not provider API calls.
     for name, price in [("glm-5.4", 674000), ("MiniMax-M4", 387000),
                         ("MiniMax-M4-Highspeed", 774000), ("MiniMax-M3.1-Flash", 73500),
@@ -105,11 +108,26 @@ def cases():
         yield name, "codex", [codex(name)], (520, None, [name])
     for agent in ("claude", "claude-desktop"):
         for name, price in [("claude-opus-5-6", 2400000), ("claude-sonnet-5-6", 1200000),
-                            ("claude-sonnet-5-5", 1200000), ("claude-fable-5-2", 4800000),
+                            ("claude-sonnet-5-5", 1200000), ("claude-mythos-5-2", 4800000),
+                            ("claude-fable-5-2", 4800000),
                             ("claude-haiku-5-5", 60000)]:
             yield agent+"-"+name, agent, [claude(name)], (520, price, [])
         for n, cost in [(100000, 10010000), (100001, 50050500)]:
             yield agent+str(n), agent, [claude("claude-haiku-5-5", n)], (n+20, cost, [])
+        for amount, cost in [(0.0, 0), (0.125, 125000000)]:
+            paid = claude(UNPRICED)
+            paid[0].update(costUSD=amount, requestId="paid")
+            paid[0]["message"]["id"] = "m2"
+            yield agent+"-mixed-"+str(cost), agent, [paid+claude(UNPRICED)], (1040, cost, [UNPRICED])
+        writes = claude("glm-5.4", 100, 50, 200)
+        writes[0]["message"]["usage"]["output_tokens"] = 10
+        yield agent+"-unknown-write", agent, [writes], (360, 197000, ["glm-5.4"])
+        for size, cost in [(99900, 10001000), (99901, 50005500)]:
+            yield agent+"-read-"+str(size), agent, [claude("claude-haiku-5-5", size, 100)], (size+120, cost, [])
+        for name, cost in [("claude-opus-5-6", 4800000), ("claude-mythos-5-2", 9600000), ("claude-fable-5-2", 9600000)]:
+            speed = claude(name)
+            speed[0]["message"]["usage"]["speed"] = "fast"
+            yield agent+"-fast-"+name, agent, [speed], (520, cost, [])
         yield agent+"-cache", agent, [claude("claude-opus-5-6", 500, 100, 200, 100)], (920, 4220000, [])
 
 
