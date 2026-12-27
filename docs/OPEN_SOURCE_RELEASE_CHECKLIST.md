@@ -4,11 +4,10 @@ This checklist separates publishing the source repository from distributing a
 Windows installer. The source can be published before every installer gate is
 closed, provided the repository is clearly marked pre-release.
 
-[v0.5.4](https://github.com/A1S4kuR4/coding-agent-monitor/releases/tag/v0.5.4)
-is the current Windows 11 x64 release. The [verification record](V0.5.4_RELEASE_VERIFICATION.md)
-covers both installers, checksums, public asset verification and coverage limits.
-See the [accuracy follow-up](V0.5.4_ACCURACY_VERIFICATION.md) for input compatibility.
-The previous release was [v0.5.3](https://github.com/A1S4kuR4/coding-agent-monitor/releases/tag/v0.5.3).
+[v0.5.5](https://github.com/A1S4kuR4/coding-agent-monitor/releases/tag/v0.5.5)
+is the current Windows 11 x64 release. The [verification record](V0.5.5_RELEASE_VERIFICATION.md)
+covers public downloads, the current-user upgrade, dependency checks and remaining gaps.
+The previous release was [v0.5.4](https://github.com/A1S4kuR4/coding-agent-monitor/releases/tag/v0.5.4).
 The preparation and v0.1/v0.2
 sections below retain dated evidence (including old sidecar packaging and audit
 counts). They are not current setup instructions or fresh security scans. Use
@@ -234,3 +233,11 @@ did not rebuild, reinstall, or re-run the historical acceptance/security suite.
 - [x] Reproduce 211 vendor files. Verify both Windows x64 installer payloads from a clean target and replay synthetic 7-day and 30-day queries.
 - [x] Publish both unsigned installers and SHA256SUMS.txt. Verify draft and public downloads.
 - [x] Verify an in-place current-user NSIS upgrade from v0.5.3. See [coverage limits and results](V0.5.4_RELEASE_VERIFICATION.md).
+
+## v0.5.5 release record (2026-12-27 UTC+8)
+
+- [x] Verify [PR #37](https://github.com/A1S4kuR4/coding-agent-monitor/pull/37) and main CI, merge tree and annotated tag.
+- [x] Reproduce 212 vendored files and check both unsigned Windows installers.
+- [x] Re-download each draft and public asset and match all checksums.
+- [x] Verify the current-user NSIS upgrade from v0.5.4.
+- [x] Confirm that GitHub marked all 18 original alerts fixed. See the [verification record](V0.5.5_RELEASE_VERIFICATION.md) for remaining coverage limits and the chrono maintenance advisory.

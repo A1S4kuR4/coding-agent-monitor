@@ -11,14 +11,14 @@ v20.0.20 的采集源码与 Antigravity 的 downstream 移植直接编译进产�
 
 > 不打开命令行，也能随时查看本机 Coding Agent 今天用了多少 Token。
 
-> **当前版本为 v0.5.4**。从
-> [GitHub Release](https://github.com/A1S4kuR4/coding-agent-monitor/releases/tag/v0.5.4)
+> **当前版本为 v0.5.5**。从
+> [GitHub Release](https://github.com/A1S4kuR4/coding-agent-monitor/releases/tag/v0.5.5)
 > 下载 NSIS 或 MSI 安装包。仅支持 Windows 11 x64，安装包未签名。请核对随附的 SHA-256 校验值。
-> 30 天历史查询会提示等待时长，支持单独刷新、键盘选日期和查看不满一周的实际天数。
-> 修复部分 Codex JSONL 空白和 Claude 小数秒精度导致的漏计，刷新后统计可能上升。
+> 本版更新 Tauri 及相关依赖，加强开发服务隔离与持续集成安全检查。
+> 18 个数据源、统计口径、离线价格和 v1 快照格式保持不变。
 > 大型日志的采集仍可能耗时。缺价时完整费用不可用，部分记录被跳过时用量可能偏低。
 > 升级请沿用原安装包类型。MSI 可能沿用上次的安装目录。
-> 详见[发行说明](docs/V0.5.4_RELEASE_NOTES.md)、[验证记录](docs/V0.5.4_RELEASE_VERIFICATION.md)与[统计复验](docs/V0.5.4_ACCURACY_VERIFICATION.md)。
+> 详见[发行说明](docs/V0.5.5_RELEASE_NOTES.md)和[验证记录](docs/V0.5.5_RELEASE_VERIFICATION.md)。
 
 ## v0.4.0 本地候选包（历史记录）
 
@@ -234,9 +234,9 @@ Rust 采集源码 vendored 进本仓库（含可审计的补丁与定价快照�
 
 # 项目状态
 
-> 已发布版本为 `0.5.4`。安装包与校验结果见
+> 已发布版本为 `0.5.5`。安装包与校验结果见
 > [发布清单](docs/OPEN_SOURCE_RELEASE_CHECKLIST.md)与
-> [v0.5.4 验证记录](docs/V0.5.4_RELEASE_VERIFICATION.md)。
+> [v0.5.5 验证记录](docs/V0.5.5_RELEASE_VERIFICATION.md)。
 
 v0.3 的主要变化：采集从外部 ccusage sidecar 切换为 vendored 源码 + 单 EXE 隔离
 worker，并对 17 个 Agent 完成非空 fixture 对照；reasoning 分类精度提升；缺价成本语义修正为
