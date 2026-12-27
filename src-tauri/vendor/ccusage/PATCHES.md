@@ -328,3 +328,29 @@ Before removing either patch, run the adapter tests and the product
 baseline. Verify both date ranges, overlapping days, invalid records,
 estimated costs and duplicate handling. Rebuild with `--check-staged`
 and rerun `pnpm vendor:verify`.
+
+## 0008 — Standalone workspace dependency security update (2026-12-27)
+
+Apply `0008-vendor-lock-security.patch` after 0007. It changes only the
+vendored workspace's `rust/Cargo.lock`. The product has a separate
+`src-tauri/Cargo.lock`. All adapter sources, Cargo manifests, price snapshots
+and patches 0001–0007 retain their previous bytes.
+
+| Crate | Previous | Locked | RustSec advisories (RUSTSEC-2026) or reason |
+| --- | --- | --- | --- |
+| serde_json | 1.0.151 | 1.0.157 | 0649, 0650, 0659 |
+| rustls | 0.23.42 | 0.23.46 | 0285, 0346, 0348, 0349 |
+| rustls-webpki | 0.103.13 | 0.103.16 | 0382 |
+| webpki-roots | 1.0.9 | 1.0.10 | 0381 |
+| rustix | 1.1.4 | 1.1.6 | 0486 (unsoundness warning) |
+| serde, serde_core, serde_derive | 1.0.229 | 1.0.230 | Yanked versions |
+
+The optional TLS chain requires `aws-lc-rs` 1.18 or newer. Cargo selected
+`aws-lc-rs` 1.20.0 and `aws-lc-sys` 0.48.0, dropping `fs_extra` 1.3.0.
+The default workspace features leave this TLS chain disabled.
+
+On refresh, generate the lock diff relative to the post-0007 vendor root.
+Update the two SHA-256 pins in `scripts/vendor-verify.mjs` and the vendor
+manifest from LF Git blobs. Check `cargo metadata --locked --all-features`
+in the standalone workspace, run the security audit and workspace tests,
+then replay the import with `--check-staged` and run `pnpm vendor:verify`.

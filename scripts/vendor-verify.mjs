@@ -57,6 +57,11 @@ const EXPECTED = {
 		// pristine v20.0.20 blob; the vendored snapshot adds one additive entry
 		sha256_upstream_pristine: "be347bd498cb046c2045e018e068aa228a76b34485613e2254f21a48b889eecd",
 	},
+	// Regenerate both pins together when refreshing the standalone workspace lock.
+	standaloneLock: {
+		patch: "5b1b35d38330c7ae83b0b0736318753c15ba847cf3ea9a693e48825669361015",
+		result: "721de070132006af9565caa1a505446f8307b40d0d48a363122ae9f1ce050ffa",
+	},
 	additiveEntry: {
 		name: "gemini-3.1-pro",
 		cost: { cache_read: 0.2, cache_write: 0.375, input: 2, output: 12 },
@@ -193,6 +198,11 @@ function main() {
 		"Claude precision patch covers full, daily and line readers",
 		manifest.has("patches/0007-claude-timestamp-precision.patch") &&
 			["daily", "lib", "paths"].every((name) => claude(name).includes("parse_claude_timestamp(")),
+	);
+	check(
+		"standalone workspace security patch and resulting Cargo.lock match the 0008 pins",
+		manifest.get("patches/0008-vendor-lock-security.patch") === EXPECTED.standaloneLock.patch &&
+			manifest.get("rust/Cargo.lock") === EXPECTED.standaloneLock.result,
 	);
 	const coreLib = tracked.get("rust/crates/ccusage-core/src/lib.rs")?.toString("utf8") ?? "";
 	check(
