@@ -10,6 +10,11 @@ import {
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { listen } from "@tauri-apps/api/event";
 import "./App.css";
+import { HistoryViewport } from "./features/usage/HistoryViewport";
+import "./history.css";
+import { action, type HistoryAction, type HistoryTrace } from "./lib/historyTiming";
+import { validHistory, keepPin, historyFreshness } from "./features/usage/historyState";
+import { WaitTime } from "./features/usage/WaitTime";
 import { fetchUsageHistory, fetchUsageState, refreshUsageState } from "./lib/usage-api";
 import {
   getPreferences,
@@ -50,6 +55,7 @@ import {
   buildAgentChart,
   buildWeekBuckets,
   dayValue,
+  WEEK_BUCKET_DAYS,
   type AllChartGrouping,
 } from "./features/usage/chartView";
 import {
@@ -284,11 +290,8 @@ function CompositionBar({
   );
 }
 
-/** Full composition of one trend day (or week bucket), shared verbatim by the
- * hover/focus tooltip and the click-pinned detail panel. In All mode it always
- * lists every contributing agent — the chart's "others" group is display-only
- * and never hides members here; its aggregate row is clearly labelled.
- * `dateLabel` lets a week bucket name its range instead of a single date. */
+/** The short floating summary mirrors the chart grouping. The pinned panel
+ * expands its "other" group into individual contributors. */
 function DayDetailContent({
   day,
   prevDay,
@@ -299,6 +302,7 @@ function DayDetailContent({
   lang,
   basis,
   dateLabel,
+  floating = false,
 }: {
   day: DailyUsage;
   prevDay: DailyUsage | undefined;
@@ -309,69 +313,82 @@ function DayDetailContent({
   lang: Language;
   basis: DeltaBasis;
   dateLabel?: string;
+  floating?: boolean;
 }) {
-  if (filter !== null) {
-    const sel = day.agents.find((a) => a.id === filter);
-    const selValue = sel?.tokens ?? 0;
-    const selPrev = prevDay
-      ? (prevDay.agents.find((a) => a.id === filter)?.tokens ?? 0)
-      : undefined;
-    const selDelta = formatDelta(selValue, selPrev, lang, basis);
-    const share = agentShareLabel(selValue, day.totalTokens, basis, d);
-    return (
-      <>
-        <p className="tooltip-date">{dateLabel ?? fullDate(lang, day.date)}</p>
-        <p className="tooltip-total">
-          {filterName}: {formatTokens(selValue)}
-        </p>
-        <p className="tooltip-share">{share}</p>
-        {selDelta?.label && (
-          <p className={`tooltip-delta ${deltaClass(selDelta.kind)}`}>{selDelta.label}</p>
-        )}
-      </>
-    );
-  }
-
-  const delta = formatDelta(day.totalTokens, prevDay?.totalTokens, lang, basis);
+  const value = dayValue(day, filter);
+  const prev = prevDay ? dayValue(prevDay, filter) : undefined;
+  const delta = formatDelta(value, prev, lang, basis);
   const members = new Set(grouping.memberIds);
-  const others = day.agents.filter((a) => a.tokens > 0 && !members.has(a.id));
+  const agents = filter === null
+    ? sortAgents(day.agents.filter((a) => a.tokens > 0))
+    : [];
+  const others = agents.filter((a) => !members.has(a.id));
   const othersTokens = others.reduce((sum, a) => sum + a.tokens, 0);
-  const othersPct =
-    day.totalTokens > 0 ? (othersTokens / day.totalTokens) * 100 : 0;
+  const percent = (tokens: number) =>
+    (day.totalTokens > 0 ? (tokens / day.totalTokens) * 100 : 0).toFixed(1);
+  const agentRow = (a: AgentUsage) => (
+    <li key={a.id}>
+      <Sigil id={a.id} colorVar={agentMeta(a.id).colorVar} />
+      <span className="tooltip-agent-name">{a.displayName}</span>
+      <span className="tooltip-agent-value">
+        {formatTokens(a.tokens)} · {percent(a.tokens)}%
+      </span>
+    </li>
+  );
   return (
     <>
       <p className="tooltip-date">{dateLabel ?? fullDate(lang, day.date)}</p>
-      <p className="tooltip-total">
-        {d.tooltipTokensTotal(formatTokens(day.totalTokens))}
-      </p>
-      <ul className="tooltip-agents">
-        {grouping.hasOthers && othersTokens > 0 && (
-          <li>
-            <Sigil id="others" colorVar="--agent-others" />
-            <span className="tooltip-agent-name">{d.otherAgents(others.length)}</span>
-            <span className="tooltip-agent-value">
-              {formatTokens(othersTokens)} · {othersPct.toFixed(1)}%
-            </span>
-          </li>
-        )}
-        {sortAgents(day.agents).map((a) => {
-          const pct = day.totalTokens > 0 ? (a.tokens / day.totalTokens) * 100 : 0;
-          return (
-            <li key={a.id}>
-              <Sigil id={a.id} colorVar={agentMeta(a.id).colorVar} />
-              <span className="tooltip-agent-name">{a.displayName}</span>
-              <span className="tooltip-agent-value">
-                {formatTokens(a.tokens)} · {pct.toFixed(1)}%
-              </span>
+      {filter !== null ? (
+        <>
+          <p className="tooltip-total filtered-total">
+            <span>{filterName}</span>: {formatTokens(value)}
+          </p>
+          <p className="tooltip-share">{agentShareLabel(value, day.totalTokens, basis, d)}</p>
+        </>
+      ) : (
+        <p className="tooltip-total">{d.tooltipTokensTotal(formatTokens(value))}</p>
+      )}
+      {agents.length > 0 && (
+        <ul className="tooltip-agents">
+          {agents.filter((a) => members.has(a.id)).map(agentRow)}
+          {others.length > 0 && (
+            <li className="tooltip-others">
+              <div className="others-total">
+                <Sigil id="others" colorVar="--agent-others" />
+                <span className="others-label">{d.otherAgents(others.length)}</span>
+                <span className="tooltip-agent-value">
+                  {formatTokens(othersTokens)} · {percent(othersTokens)}%
+                </span>
+              </div>
+              {!floating && <ul className="tooltip-members">{others.map(agentRow)}</ul>}
             </li>
-          );
-        })}
-      </ul>
+          )}
+        </ul>
+      )}
       {delta.label && (
         <p className={`tooltip-delta ${deltaClass(delta.kind)}`}>{delta.label}</p>
       )}
+      {floating && <p className="tooltip-compact-help">{d.showDay}</p>}
     </>
   );
+}
+
+function revealChartControl(el: HTMLElement) {
+  // The 2 px outline sits 2 px outside the button. Scroll only the clipped
+  // distance, including the area covered by the sticky application header.
+  const gap = 5;
+  const box = el.getBoundingClientRect();
+  const viewport = el.closest<HTMLElement>(".history-chart-scroll");
+  if (viewport) {
+    const frame = viewport.getBoundingClientRect();
+    if (box.left < frame.left + gap) viewport.scrollLeft += box.left - frame.left - gap;
+    else if (box.right > frame.right - gap) viewport.scrollLeft += box.right - frame.right + gap;
+  }
+  const header = el.closest("main")?.querySelector(".app-header");
+  const top = (header?.getBoundingClientRect().bottom ?? 0) + gap;
+  if (box.height === 0) return;
+  if (box.top < top) window.scrollBy(0, box.top - top);
+  else if (box.bottom > window.innerHeight - gap) window.scrollBy(0, box.bottom - window.innerHeight + gap);
 }
 
 function revealCloseNotice(notice: HTMLDivElement | null) {
@@ -428,27 +445,91 @@ function App() {
   const [historyAgg, setHistoryAgg] = useState<"week" | "day">("week");
   const [history, setHistory] = useState<HistoryUsage | null>(null);
   const [historyStatus, setHistoryStatus] = useState<"idle" | "loading" | "failed">("idle");
+  const [waitingAgents, setWaitingAgents] = useState<{ id: string; displayName: string }[]>([]);
+  const [filterMissing, setFilterMissing] = useState(false);
+  const historyButton = useRef<HTMLButtonElement>(null);
   const historyRequest = useRef(0);
-  const chooseRange = (days: 7 | 30) => {
+  const inFlight = useRef(false);
+  const latest = useRef({ historyAgg, agentFilter, revision: -1 });
+  useLayoutEffect(() => {
+    latest.current = { historyAgg, agentFilter, revision: view.collection?.revision ?? -1 };
+  }, [historyAgg, agentFilter, view.collection]);
+
+  const historyPending = historyStatus === "loading";
+  const hasHistoryData = historyRange === 30 && history !== null;
+  const historyEmpty = hasHistoryData && history.days.every(day => day.totalTokens === 0);
+  const trace = useRef<HistoryTrace>(undefined);
+  useLayoutEffect(() => {
+    if (!trace.current || historyRange !== 30) return;
+    if (historyPending) return trace.current.frame("loading-frame");
+    if (historyStatus === "idle" && history) {
+      trace.current.note("commit");
+      return trace.current.frame("data-frame");
+    }
+  }, [historyRange, historyStatus, historyPending, history]);
+
+  // Entering a different range invalidates older responses. Updating the same
+  // range leaves the chart mounted and keeps choices made during the request.
+  const requestHistory = (operation: HistoryAction) => {
+    if (inFlight.current) {
+      operation?.note("ignored");
+      return;
+    }
+    inFlight.current = true;
     const identity = ++historyRequest.current;
-    setHistoryRange(days);
-    setHistory(null);
-    setActiveDay(null);
-    // Returning to the 7-day window restores the default selection (today);
-    // switching to 30 days starts unselected (prototype intent).
-    setSelectedDay(days === 7 ? undefined : null);
-    setHistoryStatus(days === 7 ? "idle" : "loading");
-    if (days === 30) setHistoryAgg("week");
-    if (days === 7) return;
-    void fetchUsageHistory(days).then((result) => {
-      if (!mounted.current || identity !== historyRequest.current) return;
-      if (result.days.length !== days) { setHistoryStatus("failed"); return; }
+    setHistoryStatus("loading");
+    const request = operation?.request(30);
+    trace.current = request;
+    const current = () => mounted.current && identity === historyRequest.current;
+    const finish = (result: HistoryUsage | null) => {
+      request?.note(result ? "resolved" : "rejected");
+      if (!current()) {
+        request?.note("superseded");
+        return;
+      }
+      inFlight.current = false;
+      if (!result || !validHistory(result)) {
+        if (result) request?.note("invalid");
+        setHistoryStatus("failed");
+        return;
+      }
+      const { historyAgg: grain, agentFilter: filter } = latest.current;
+      const missing = filter !== null && effectiveAgentFilter(filter, result.days) === null;
+      setFilterMissing(missing);
+      if (missing) setAgentFilter(null);
+      setSelectedDay(pin => keepPin(history, result, pin, grain));
       setTick(Date.now());
       setHistory(result);
       setHistoryStatus("idle");
-    }, () => {
-      if (mounted.current && identity === historyRequest.current) setHistoryStatus("failed");
-    });
+      setWaitingAgents([]);
+    };
+    void fetchUsageHistory(30, request?.traceId).then(finish, () => finish(null));
+  };
+
+  const chooseRange = (days: 7 | 30) => {
+    const operation = action("range", days);
+    if (days === historyRange) {
+      operation?.note("ignored");
+      return;
+    }
+    setHistoryRange(days);
+    setHistory(null);
+    setActiveDay(null);
+    setSelectedDay(days === 7 ? undefined : null);
+    setFilterMissing(false);
+    setAgentFilter(activeFilter);
+    if (days === 7) {
+      ++historyRequest.current;
+      trace.current?.note("left");
+      trace.current = undefined;
+      inFlight.current = false;
+      setHistoryStatus("idle");
+      setWaitingAgents([]);
+      return;
+    }
+    setWaitingAgents(recognized);
+    setHistoryAgg("week");
+    requestHistory(operation);
   };
 
   // Toolkit for the per-day bar: which day (index) is active, and its computed
@@ -461,33 +542,72 @@ function App() {
   const tooltipEl = useRef<HTMLDivElement | null>(null);
   const moreMenuRef = useRef<HTMLDetailsElement | null>(null);
   const moreMenuSummaryRef = useRef<HTMLElement | null>(null);
+  // Selecting a hidden chip moves it from the disclosure into the main row.
+  // A refresh may also remove a focused chip. Respect a user who moved on.
+  const filters = useRef<HTMLDivElement>(null);
+  const focusedChip = useRef<HTMLElement | null>(null);
+  const focusSwappedChip = useRef(false);
+  useLayoutEffect(() => {
+    const previous = focusedChip.current;
+    if (focusSwappedChip.current || (previous && !previous.isConnected)) {
+      const row = filters.current;
+      if (row && (document.activeElement === document.body || row.contains(document.activeElement))) {
+        const next = row.querySelector<HTMLButtonElement>(":scope > .filter-tab.active");
+        next?.focus({ preventScroll: true });
+        if (next) revealChartControl(next);
+      }
+      focusSwappedChip.current = false;
+      if (focusedChip.current === previous) focusedChip.current = null;
+    }
+  });
+
+  // Crossing from a full-width daily chart to two columns can move the
+  // selected switch behind the sticky header (or out of the viewport).
+  useLayoutEffect(() => {
+    const selected = document.activeElement;
+    if (selected instanceof HTMLElement && selected.closest(".history-controls")) {
+      revealChartControl(selected);
+    }
+  }, [historyRange, historyAgg]);
+
   // Holds the async-returned unlisten functions so cleanup can release them even
   // when registration resolved after an unmount.
   const clientRefreshInFlight = useRef(false);
   const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      trace.current?.note("unmount");
+    };
+  }, []);
+
   const focusUnlisten = useRef<(() => void) | undefined>(undefined);
   const trayUnlisten = useRef<(() => void) | undefined>(undefined);
   const noticeUnlisten = useRef<(() => void) | undefined>(undefined);
 
-  const runRefresh = useCallback((trigger: RefreshTrigger) => {
-    if (clientRefreshInFlight.current) return;
+  const runRefresh = useCallback((trigger: RefreshTrigger, operation = action(trigger, 7)) => {
+    if (clientRefreshInFlight.current) {
+      operation?.note("ignored");
+      return;
+    }
+    const startedAtRevision = latest.current.revision;
+    const request = operation?.request(7);
     clientRefreshInFlight.current = true;
-    void refreshUsageState(trigger)
+    void refreshUsageState(trigger, request?.traceId)
       .then(
         (state) => {
+          request?.note("resolved");
           if (mounted.current) dispatch({ type: "state-received", state });
         },
         () => {
-          if (mounted.current) dispatch({ type: "transport-failed" });
+          request?.note("rejected");
+          if (mounted.current) dispatch({ type: "transport-failed", startedAtRevision });
         },
       )
       .finally(() => {
         clientRefreshInFlight.current = false;
       });
-  }, []);
-
-  useEffect(() => () => {
-    mounted.current = false;
   }, []);
 
   // Refetch when the window regains focus (it is never remounted when hidden to
@@ -625,27 +745,39 @@ function App() {
     const tipEl = tooltipEl.current;
     if (!dayEl || !tipEl) return;
     const dayRect = dayEl.getBoundingClientRect();
-    const tipRect = tipEl.getBoundingClientRect();
     const vw = window.innerWidth;
     const vh = window.innerHeight;
     const margin = 8;
-    // Prefer sitting beside the bar (right, then left) so it rarely covers its
-    // own bar, the filters or the Total label; fall back to above/below only
-    // when no side fits.
-    let left = dayRect.right + margin;
-    let top = dayRect.top + dayRect.height / 2 - tipRect.height / 2;
-    if (left + tipRect.width > vw - margin) {
-      left = dayRect.left - margin - tipRect.width;
+    const visible = dayEl.closest(".history-chart-scroll")?.getBoundingClientRect();
+    if (visible && (dayRect.right <= visible.left || dayRect.left >= visible.right)) {
+      tipEl.style.visibility = "hidden";
+      return;
     }
+    tipEl.style.visibility = "";
+    tipEl.classList.remove("compact");
+
+    // Beside the column when possible. In the middle of a small viewport,
+    // prefer a short actionable hint over covering the focus ring.
+    let tip = tipEl.getBoundingClientRect();
+    if (tip.height > vh - 2 * margin ||
+      (Math.max(dayRect.left, vw - dayRect.right) < tip.width + 2 * margin &&
+       Math.max(dayRect.top, vh - dayRect.bottom) < tip.height + 2 * margin)) {
+      tipEl.classList.add("compact");
+      tip = tipEl.getBoundingClientRect();
+    }
+    let left = dayRect.right + margin;
+    let top = dayRect.top + (dayRect.height - tip.height) / 2;
+    if (left + tip.width > vw - margin) left = dayRect.left - margin - tip.width;
     if (left < margin) {
-      left = dayRect.left + dayRect.width / 2 - tipRect.width / 2;
-      top = dayRect.top - tipRect.height - margin;
+      left = dayRect.left + (dayRect.width - tip.width) / 2;
+      top = dayRect.top - margin - tip.height;
       if (top < margin) top = dayRect.bottom + margin;
     }
-    // Final hard clamp so the fixed overlay can't leave the viewport.
-    left = Math.max(margin, Math.min(left, vw - tipRect.width - margin));
-    top = Math.max(margin, Math.min(top, vh - tipRect.height - margin));
-    setTooltipPos({ left, top });
+    left = Math.max(margin, Math.min(left, vw - tip.width - margin));
+    top = Math.max(margin, Math.min(top, vh - tip.height - margin));
+    setTooltipPos((old) =>
+      old?.left === left && old.top === top ? old : { left, top },
+    );
   }, [activeDay]);
 
   // (Re)measure whenever the open day / series changes and keep the overlay
@@ -659,7 +791,7 @@ function App() {
       window.removeEventListener("resize", positionTooltip);
       window.removeEventListener("scroll", positionTooltip, true);
     };
-  }, [positionTooltip, agentFilter, selectedDay]);
+  }, [positionTooltip, agentFilter, selectedDay, lang, history, view]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
   const retry = () => runRefresh("manual");
@@ -677,8 +809,9 @@ function App() {
   };
 
   const manualRefresh = () => {
-    runRefresh("manual");
-    if (historyRange === 30) chooseRange(30);
+    const operation = action("refresh", historyRange);
+    runRefresh("manual", operation);
+    if (historyRange === 30 && !historyPending) requestHistory(operation);
   };
 
   // Serialize preference requests; retain the saved language until success.
@@ -800,12 +933,14 @@ function App() {
   // 7 (30 days → four full weeks + 2 days). Comparing it against a full week
   // would read as a collapse, so it gets no delta line.
   const partialLastBucket =
-    weekMode && historyDays.length % 7 !== 0 && seriesDays.length > 0;
+    weekMode && historyDays.length % WEEK_BUCKET_DAYS !== 0 && seriesDays.length > 0;
   const historyScope = historyRange === 7 ? snapshot.scope : history?.scope;
-  const historyAge = history ? now - Date.parse(history.collectedAt) : 0;
-  const historyExpired = !Number.isFinite(historyAge) || historyAge < 0 || historyAge > 600_000;
+  const historyAgeStatus = history && historyFreshness(history.collectedAt, now);
   const historyIsCurrent = historyScope?.endDate === collection.freshness.currentDate &&
     historyScope?.timeZone === collection.freshness.currentTimeZone;
+  const historyWarning = !historyIsCurrent ? d.historyChanged
+    : historyAgeStatus === "clock" ? d.historyClock
+    : historyAgeStatus === "expired" ? d.historyExpired : null;
 
   const isCurrentScope =
     snapshot.scope.endDate === collection.freshness.currentDate &&
@@ -842,6 +977,9 @@ function App() {
       }
     }
   }
+  for (const agent of waitingAgents) {
+    if (!seen.has(agent.id)) recognized.push(agent);
+  }
   recognized.sort(compareByMeta);
 
   // The trend chart honours the agent filter. The raw selection resolves
@@ -850,7 +988,13 @@ function App() {
   // `chartDays` is the pure view-model (stacked vs single-agent); `trendSeries`
   // feeds the axis labels and the "Total" aggregate. In week mode both run on
   // the merged buckets, so the filter semantics carry over unchanged.
-  const activeFilter = effectiveAgentFilter(agentFilter, historyDays);
+  const activeFilter = historyRange === 30 && !history
+    ? agentFilter
+    : effectiveAgentFilter(agentFilter, historyDays);
+  const selectFilter = (id: string | null) => {
+    setFilterMissing(false);
+    setAgentFilter(id);
+  };
   const allChart = buildAllChart(seriesDays);
   const chartDays =
     activeFilter === null
@@ -901,10 +1045,16 @@ function App() {
 
   // Axis tick and tooltip/panel date label: a single day shows MM/DD; a week
   // bucket shows its full range.
-  const seriesDateLabel = (item: DailyUsage): string =>
-    "dateEnd" in item
-      ? `${shortDate(item.date)}–${shortDate((item as { dateEnd: string }).dateEnd)}`
-      : shortDate(item.date);
+  const partialLabel = (item: DailyUsage) =>
+    "dayCount" in item && typeof item.dayCount === "number" && item.dayCount < WEEK_BUCKET_DAYS
+      ? d.shortPeriod(item.dayCount)
+      : null;
+  const seriesDateLabel = (item: DailyUsage) => {
+    if (!("dateEnd" in item) || typeof item.dateEnd !== "string") return shortDate(item.date);
+    const range = `${shortDate(item.date)}–${shortDate(item.dateEnd)}`;
+    const partial = partialLabel(item);
+    return partial ? `${range} · ${d.partialWeek} · ${partial}` : range;
+  };
 
   // Header day-over-day delta (today vs the previous day in the window).
   const prevIndex = summary.last7Days.length - 2;
@@ -935,7 +1085,9 @@ function App() {
     const index = seriesDays.findIndex((item) => item.date === selectedKey);
     setSelectedDay(null);
     setActiveDay(null);
-    dayEls.current[index]?.focus({ preventScroll: true });
+    const target = dayEls.current[index];
+    target?.focus({ preventScroll: true });
+    if (target) revealChartControl(target);
   };
 
   return (
@@ -986,28 +1138,28 @@ function App() {
               strokeLinejoin="round"
             />
           </svg>
-          {collection.refreshing ? d.refreshing : d.refresh}
+          {collection.refreshing ? d.refreshing : historyPending ? d.summaryOnly : d.refresh}
         </button>
       </header>
 
       {closeNotice}
 
-      {(refreshFailed || stale) && (
+      {(view.transportFailed || refreshFailed || stale) && (
         <div className="stale-banner" role="status">
           <span>
-            {refreshFailed && stale
+            {view.transportFailed ? d.refreshTransport : refreshFailed && stale
               ? d.staleFailedOld(snapshot.scope.endDate)
               : refreshFailed
                 ? d.staleFailedRecent
                 : d.staleOld(snapshot.scope.endDate)}
           </span>
-          <button type="button" onClick={manualRefresh}>
+          <button type="button" onClick={retry}>
             {d.retry}
           </button>
         </div>
       )}
 
-      <div className="dash-grid">
+      <div className={historyRange === 30 && !weekMode ? "dash-grid daily-grid" : "dash-grid"}>
         <section className="dash-left" aria-labelledby="today-heading">
           <h2 id="today-heading" className="sr-only">
             {isCurrentScope ? d.todaySrHeading : d.todaySrHeadingFor(snapshot.scope.endDate)}
@@ -1241,7 +1393,7 @@ function App() {
             <span>{historyRange === 30 && !history ? "—" : d.total(trendTotal <= BigInt(Number.MAX_SAFE_INTEGER) ? formatTokens(Number(trendTotal)) : trendTotal.toLocaleString(lang))}</span>
           <div className="history-controls" role="group" aria-label={d.historyRange}>
             <button type="button" aria-pressed={historyRange === 7} onClick={() => chooseRange(7)}>{d.days7}</button>
-            <button type="button" aria-pressed={historyRange === 30} onClick={() => chooseRange(30)}>{d.days30}</button>
+            <button ref={historyButton} type="button" aria-pressed={historyRange === 30} onClick={() => chooseRange(30)}>{d.days30}</button>
           </div>
           {/* Aggregation switch (review B2): only meaningful with 30-day data
               on screen; the default is the scroll-free week bucket view. */}
@@ -1252,36 +1404,71 @@ function App() {
             </div>
           )}
           </div>
-          {/* 30-day status: one expandable meta line instead of a four-row
-              block (review A1). Loading and failure keep their dedicated
-              wording; only the success state collapses. */}
-          {historyRange === 30 && <div className="history-status" role="status">
-            {historyStatus === "loading" ? d.historyLoading : historyStatus === "failed" ? <>{d.historyFailed} <button onClick={() => chooseRange(30)}>{d.retry}</button></> : history && (
-              <details className="history-meta">
-                <summary>
-                  {history.scope.startDate} – {history.scope.endDate} · {relativeTime(history.collectedAt, new Date(), lang)}
-                </summary>
-                <p>{history.scope.startDate} – {history.scope.endDate} · {history.scope.timeZone} · {d.historyIncludesToday}</p>
-                <p>
-                  {relativeTime(history.collectedAt, new Date(), lang)} ·{" "}
-                  {d.allAgentsCost(costDisplay(
-                    history.estimatedCostUsd, null, history.days.some(day => day.totalTokens > 0), lang,
-                  ).text)}
-                </p>
-                {(!historyIsCurrent || historyExpired) && <p>{d.historyOld}</p>}
-              </details>
-            )}
-          </div>}
+          {historyRange === 30 && (
+            <div className="history-status">
+              <div className="history-feedback">
+                <span role="status" aria-atomic="true">
+                  {historyPending ? (history ? d.historyUpdating : d.historyLoading)
+                    : historyStatus === "failed" ? (history ? d.historyUpdateFailed : d.historyFailed)
+                    : <span className="sr-only">{d.historyReady}</span>}
+                </span>
+                {historyPending && <WaitTime d={d} />}
+                {historyStatus === "failed" && (
+                  <button type="button" onClick={() => {
+                    historyButton.current?.focus();
+                    requestHistory(action("retry", 30));
+                  }}>{d.retry}</button>
+                )}
+              </div>
+              {history && (
+                <div className="history-summary-row">
+                  <details className="history-meta">
+                    <summary>
+                      {history.scope.startDate} – {history.scope.endDate}
+                      {historyAgeStatus !== "clock" && <> · {relativeTime(history.collectedAt, new Date(now), lang)}</>}
+                      {historyWarning && <strong className="history-warning">{historyWarning}</strong>}
+                    </summary>
+                    <p>{history.scope.startDate} – {history.scope.endDate} · {history.scope.timeZone} · {d.historyIncludesToday}</p>
+                    <p>{d.allAgentsCost(costDisplay(
+                      history.estimatedCostUsd, null, history.days.some(day => day.totalTokens > 0), lang,
+                    ).text)}</p>
+                    {historyWarning && <p>{d.historyOld}</p>}
+                  </details>
+                  <button
+                    type="button"
+                    className="text-action history-only"
+                    aria-disabled={historyPending}
+                    onClick={() => requestHistory(action("refresh", 30))}
+                  >
+                    {d.historyOnly}
+                  </button>
+                </div>
+              )}
+              {historyEmpty && <p className="history-empty">{d.historyEmpty}</p>}
+              {filterMissing && <p role="status">{d.filterMissing}</p>}
+            </div>
+          )}
           {/* Trend filter chips: capped inline; the overflow stays keyboard-
               reachable behind a native details disclosure. The chip state and
               the swap rule follow the EFFECTIVE filter, so a selection whose
               agent vanished renders as All instead of a stuck pressed chip. */}
-          <div className="trend-filter" role="group" aria-label={d.filterByAgent}>
+          <div
+            ref={filters}
+            className="trend-filter"
+            role="group"
+            aria-label={d.filterByAgent}
+            onFocusCapture={(event) => { focusedChip.current = event.target; }}
+            onBlurCapture={(event) => {
+              if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) {
+                focusedChip.current = null;
+              }
+            }}
+          >
             <button
               type="button"
               className={activeFilter === null ? "filter-tab active" : "filter-tab"}
               aria-pressed={activeFilter === null}
-              onClick={() => setAgentFilter(null)}
+              onClick={() => selectFilter(null)}
             >
               {d.all}
             </button>
@@ -1296,7 +1483,7 @@ function App() {
                     active ? "filter-tab active" : "filter-tab"
                   }
                   aria-pressed={active}
-                  onClick={() => setAgentFilter(active ? null : agent.id)}
+                  onClick={() => selectFilter(active ? null : agent.id)}
                   style={
                     {
                       "--tab-color": `var(${meta.colorVar})`,
@@ -1344,7 +1531,8 @@ function App() {
                         }
                         aria-pressed={active}
                         onClick={() => {
-                          setAgentFilter(active ? null : agent.id);
+                          selectFilter(active ? null : agent.id);
+                          focusSwappedChip.current = true;
                           if (moreMenuRef.current) moreMenuRef.current.open = false;
                         }}
                         style={
@@ -1362,19 +1550,16 @@ function App() {
               </details>
             )}
           </div>
-          {/* One context line, not two (review A1): without a filter it states
-              the chart's scaling basis (week buckets name their own basis);
-              with a filter it states that the filter only affects the trend
-              above. Never both at once. */}
-          <p className="trend-hint">
-            {activeFilter === null
-              ? weekMode
-                ? d.scaleAllWeek
-                : d.scaleAll
-              : d.filterTrendOnly}
-          </p>
+          {historyDays.length > 0 && !historyEmpty && (
+            <p className="trend-hint">
+              {activeFilter ? d.filterTrendOnly : weekMode ? d.scaleAllWeek : d.scaleAll}
+            </p>
+          )}
 
-          <div className="history-chart-scroll">
+          <HistoryViewport
+            datesKey={historyRange === 30 && !weekMode ? history?.scope.startDate : undefined}
+            d={d}
+          >
           <div
             className={
               historyRange === 30
@@ -1425,6 +1610,7 @@ function App() {
                     .filter(Boolean)
                     .join(" ")}
                   key={item.date}
+                  data-date={item.date}
                   ref={(el) => {
                     dayEls.current[index] = el;
                   }}
@@ -1432,7 +1618,10 @@ function App() {
                   aria-pressed={isSelected}
                   onMouseEnter={() => setActiveDay(index)}
                   onMouseLeave={hideTooltip}
-                  onFocus={() => setActiveDay(index)}
+                  onFocus={(event) => {
+                    setActiveDay(index);
+                    if (event.currentTarget.matches(":focus-visible")) revealChartControl(event.currentTarget);
+                  }}
                   onBlur={hideTooltip}
                   // Click pins the day into the stable in-flow detail panel;
                   // clicking the selected day again unpins it. Escape clears
@@ -1442,10 +1631,22 @@ function App() {
                     if (event.key === "Escape") {
                       hideTooltip();
                       setSelectedDay(null);
+                      return;
+                    }
+                    const target =
+                      event.key === "ArrowLeft" ? Math.max(0, index - 1) :
+                      event.key === "ArrowRight" ? Math.min(index + 1, chartDays.length - 1) :
+                      event.key === "Home" ? 0 :
+                      event.key === "End" ? chartDays.length - 1 : null;
+                    if (target !== null) {
+                      event.preventDefault();
+                      dayEls.current[target]?.focus({ preventScroll: true });
                     }
                   }}
                 >
-                  <span className="trend-value">{valueLabel}</span>
+                  <span className={valueLabel.length > 6 ? "trend-value wide-value" : "trend-value"}>
+                    {valueLabel}
+                  </span>
                   <span className="bar-track">
                     {chartDay.segments.map((seg) => (
                       <span
@@ -1459,13 +1660,19 @@ function App() {
                     ))}
                     <span className="bar-baseline" aria-hidden="true" />
                   </span>
-                  <span className="trend-date">{seriesDateLabel(item)}</span>
+                  <span className="trend-date">
+                    {shortDate(item.date)}
+                    {"dateEnd" in item && typeof item.dateEnd === "string" && (
+                      <>–<wbr />{shortDate(item.dateEnd)}</>
+                    )}
+                    {partialLabel(item) && <span className="trend-partial">{partialLabel(item)}</span>}
+                  </span>
                 </button>
               );
             })}
           </div>
 
-          </div>
+          </HistoryViewport>
 
           {/* Hover/focus tooltip — the fixed, clamped overlay. It is suppressed
               on the pinned day, whose details already live in the panel below. */}
@@ -1478,6 +1685,7 @@ function App() {
                 style={tooltipPos ?? undefined}
               >
                 <DayDetailContent
+                  floating
                   day={seriesDays[activeDay]!}
                   prevDay={prevSeriesItem(activeDay)}
                   filter={activeFilter}

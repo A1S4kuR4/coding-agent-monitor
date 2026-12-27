@@ -9,11 +9,11 @@ export function fetchUsageState(): Promise<UsageCollectionState> {
 }
 
 export function refreshUsageState(
-  trigger: RefreshTrigger,
+  trigger: RefreshTrigger, traceId?: number,
 ): Promise<UsageCollectionState> {
-  return invoke<UsageCollectionState>("refresh_usage_state", { trigger });
+  return invoke<UsageCollectionState>("refresh_usage_state", traceId === undefined ? { trigger } : { trigger, traceId });
 }
 
-export function fetchUsageHistory(days: 7 | 30): Promise<import("../types/usage").HistoryUsage> {
-  return invoke("get_usage_history", { days });
+export function fetchUsageHistory(days: 7 | 30, traceId?: number): Promise<import("../types/usage").HistoryUsage> {
+  return invoke("get_usage_history", traceId === undefined ? { days } : { days, traceId });
 }
