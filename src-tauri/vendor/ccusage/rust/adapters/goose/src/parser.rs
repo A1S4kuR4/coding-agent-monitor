@@ -217,6 +217,7 @@ fn missing_goose_pricing(
         model,
         candidates,
         crate::total_usage_tokens(cost_usage),
+        cost_usage.cache_creation_token_count(),
         Some(pricing),
     )
 }

@@ -244,6 +244,7 @@ fn missing_qwen_pricing(
         model,
         qwen_model_candidates(model),
         crate::total_usage_tokens(usage),
+        usage.cache_creation_token_count(),
         pricing,
     )
 }

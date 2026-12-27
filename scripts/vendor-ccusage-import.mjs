@@ -22,7 +22,8 @@
 //   5. fetch pinned pricing refreshes and merge them over the v20.0.20
 //      snapshots, retaining keys removed upstream for historical records,
 //      then apply the price supplement (0004), input fixes (0005–0007)
-//      and standalone workspace lock update (0008);
+//      standalone workspace lock update (0008), verified rates (0009),
+//      and mixed model pricing evidence (0010);
 //   6. copy the committed PATCHES.md (never regenerated here) and write
 //      UPSTREAM.toml / pricing-manifest.json / MANIFEST.sha256;
 //   7. byte-compare every staged file against the committed vendor blobs —
@@ -127,6 +128,8 @@ const INPUT_PATCHES = [
 	"0007-claude-timestamp-precision.patch",
 ];
 const LOCK_PATCH = "0008-vendor-lock-security.patch";
+const VERIFIED_RATES_PATCH = "0009-verified-model-prices.patch";
+const MIXED_MODEL_PATCH = "0010-mixed-model-cost.patch";
 const REFERENCE_PATCHES = ["0001-antigravity-c58c1b3.patch"];
 
 // v20.0.20 archive digests observed during the 2026-08-29 import. GitHub
@@ -421,6 +424,8 @@ function main() {
 	applyPatch(PRICING_PATCH);
 	for (const patchFile of INPUT_PATCHES) applyPatch(patchFile);
 	applyPatch(LOCK_PATCH);
+	applyPatch(VERIFIED_RATES_PATCH);
+	applyPatch(MIXED_MODEL_PATCH);
 	fs.rmSync(path.join(staging, ".git"), { recursive: true, force: true });
 	const litellmBuffer = fs.readFileSync(path.join(staging, "pricing", "litellm-pricing.json"));
 
@@ -451,6 +456,29 @@ function main() {
 						"https://antigravity.google/docs/models/",
 					],
 				},
+				verifiedRates: {
+					patch: VERIFIED_RATES_PATCH,
+					sha256: sha256(fs.readFileSync(path.join(staging, "patches", VERIFIED_RATES_PATCH))),
+					reviewed: "2026-12-27",
+					sources: [
+						"https://developers.openai.com/api/docs/pricing",
+						"https://developers.openai.com/api/docs/models/gpt-6.2-sol",
+						"https://developers.openai.com/api/docs/models/gpt-6.2-astra",
+						"https://developers.openai.com/api/docs/models/gpt-6.1-sol",
+						"https://developers.openai.com/api/docs/models/gpt-6.1-terra",
+						"https://platform.claude.com/docs/en/about-claude/pricing",
+						"https://platform.claude.com/docs/en/models/mythos-5-2/overview",
+						"https://platform.claude.com/docs/en/build-with-claude/fast-mode",
+						"https://docs.z.ai/guides/overview/pricing",
+						"https://docs.z.ai/guides/llm/glm-5.4",
+						"https://platform.minimax.io/docs/pricing/overview",
+						"https://platform.minimax.io/docs/guides/text-generation",
+					],
+				},
+				mixedModelCost: {
+					patch: MIXED_MODEL_PATCH,
+					sha256: sha256(fs.readFileSync(path.join(staging, "patches", MIXED_MODEL_PATCH))),
+				},
 				litellm: {
 					source: litellmRefreshUrl,
 					commit: PRICING_REFRESH.litellm.commit,
@@ -462,6 +490,7 @@ function main() {
 					baselineSha256: BASELINE.litellm.sha256,
 					retainedLegacyKeys: mergedLitellm.retained,
 					license: BASELINE.litellm.license,
+					entries: Object.keys(JSON.parse(litellmBuffer.toString("utf8"))).length,
 				},
 				modelsDev: {
 					source: "ccusage v20.0.20 snapshot with pinned pricing refresh",
@@ -506,6 +535,14 @@ note = "closed, unmerged downstream patch; ported manually onto v20.0.20 by 0002
 [pricing_supplement]
 patch_file = "patches/${PRICING_PATCH}"
 sha256 = "${sha256(fs.readFileSync(path.join(staging, "patches", PRICING_PATCH)))}"
+
+[verified_rates]
+patch_file = "patches/${VERIFIED_RATES_PATCH}"
+sha256 = "${sha256(fs.readFileSync(path.join(staging, "patches", VERIFIED_RATES_PATCH)))}"
+
+[mixed_model_cost]
+patch_file = "patches/${MIXED_MODEL_PATCH}"
+sha256 = "${sha256(fs.readFileSync(path.join(staging, "patches", MIXED_MODEL_PATCH)))}"
 
 [litellm_pricing]
 repo = "${BASELINE.litellm.repo}"

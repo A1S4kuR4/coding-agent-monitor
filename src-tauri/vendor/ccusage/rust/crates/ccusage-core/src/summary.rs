@@ -74,16 +74,16 @@ impl UsageAccumulator {
                 });
                 index
             };
-            let breakdown = &mut self.breakdowns[index];
-            breakdown.input_tokens += usage.input_tokens;
-            breakdown.output_tokens += usage.output_tokens;
-            breakdown.cache_creation_tokens += usage.cache_creation_token_count();
-            breakdown.cache_read_tokens += usage.cache_read_input_tokens;
-            breakdown.extra_total_tokens += entry.extra_total_tokens;
-            breakdown.cost += entry.cost;
-            if entry.missing_pricing_model.is_some() {
-                breakdown.missing_pricing = true;
-            }
+            self.breakdowns[index].add_breakdown(&ModelBreakdown {
+                input_tokens: usage.input_tokens,
+                output_tokens: usage.output_tokens,
+                cache_creation_tokens: usage.cache_creation_token_count(),
+                cache_read_tokens: usage.cache_read_input_tokens,
+                extra_total_tokens: entry.extra_total_tokens,
+                cost: entry.cost,
+                missing_pricing: entry.missing_pricing_model.is_some(),
+                ..ModelBreakdown::default()
+            });
         }
     }
 
@@ -251,14 +251,7 @@ fn aggregate_summaries(rows: &[&UsageSummary]) -> UsageSummary {
                 });
                 index
             };
-            let breakdown = &mut summary.model_breakdowns[index];
-            breakdown.input_tokens += item.input_tokens;
-            breakdown.output_tokens += item.output_tokens;
-            breakdown.cache_creation_tokens += item.cache_creation_tokens;
-            breakdown.cache_read_tokens += item.cache_read_tokens;
-            breakdown.extra_total_tokens += item.extra_total_tokens;
-            breakdown.cost += item.cost;
-            breakdown.missing_pricing |= item.missing_pricing;
+            summary.model_breakdowns[index].add_breakdown(item);
         }
     }
     summary
@@ -730,6 +723,7 @@ mod tests {
                 extra_total_tokens: 3,
                 cost: fixture.cost,
                 missing_pricing: false,
+                has_priced_usage: false,
             }],
             project: None,
             versions: None,

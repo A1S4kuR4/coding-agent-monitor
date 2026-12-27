@@ -407,6 +407,7 @@ fn missing_kimi_pricing(
         &entry.model,
         model_candidates(entry),
         crate::total_usage_tokens(usage).saturating_add(entry.extra_total_tokens),
+        usage.cache_creation_token_count(),
         Some(pricing),
     )
 }

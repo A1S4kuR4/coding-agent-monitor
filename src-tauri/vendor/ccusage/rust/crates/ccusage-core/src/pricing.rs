@@ -1944,6 +1944,27 @@ fn models_dev_entry_has_required_cost(value: &Value) -> bool {
 
 /// Matches pricing keys across provider/model aliases while preserving version boundaries.
 fn pricing_key_matches(candidate: &str, model: &str, normalized_model: &str) -> bool {
+    // CAM 0009. Only exact ids have a verified price and aggregation threshold.
+    // The upstream exactOnly option still accepts other punctuation spellings.
+    if matches!(
+        candidate,
+        "gpt-6.2-sol"
+            | "gpt-6.2-astra"
+            | "gpt-6.1-sol"
+            | "gpt-6.1-terra"
+            | "claude-opus-5-6"
+            | "claude-sonnet-5-6"
+            | "claude-sonnet-5-5"
+            | "claude-fable-5-2"
+            | "claude-mythos-5-2"
+            | "claude-haiku-5-5"
+            | "glm-5.4"
+            | "MiniMax-M4"
+            | "MiniMax-M4-Highspeed"
+            | "MiniMax-M3.1-Flash"
+    ) {
+        return false;
+    }
     if contains_pricing_key(model, candidate) || contains_pricing_key(candidate, model) {
         return true;
     }
@@ -2175,6 +2196,97 @@ mod tests {
     };
     use ccusage_test_support::fs_fixture;
     use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn cam_verified_prices_match_the_aggregation_thresholds() {
+        let map = PricingMap::load_embedded();
+        for (model, input, output, write, read, fast, tier) in [
+            ("gpt-6.2-sol", 2.0, 10.0, 2.5, 0.10, 2.0, Some(272_000)),
+            ("gpt-6.2-astra", 8.0, 40.0, 10.0, 0.40, 2.0, Some(272_000)),
+            ("gpt-6.1-sol", 2.0, 10.0, 2.5, 0.10, 2.0, Some(272_000)),
+            ("gpt-6.1-terra", 1.0, 5.0, 1.25, 0.05, 2.0, Some(272_000)),
+            ("claude-opus-5-6", 4.0, 20.0, 5.0, 0.20, 2.0, None),
+            ("claude-sonnet-5-6", 2.0, 10.0, 2.5, 0.10, 1.0, None),
+            ("claude-sonnet-5-5", 2.0, 10.0, 2.5, 0.10, 1.0, None),
+            ("claude-fable-5-2", 8.0, 40.0, 10.0, 0.20, 2.0, None),
+            ("claude-mythos-5-2", 8.0, 40.0, 10.0, 0.20, 2.0, None),
+            ("claude-haiku-5-5", 0.1, 0.5, 0.125, 0.01, 1.0, Some(100_000)),
+        ] {
+            let rate = map.find(model).unwrap();
+            let check = |per_token: f64, per_million: f64| {
+                assert!((per_token * 1e6 - per_million).abs() < 1e-9, "{model}");
+            };
+            check(rate.input, input);
+            check(rate.output, output);
+            check(rate.cache_create, write);
+            check(rate.cache_read, read);
+            assert_eq!(rate.fast_multiplier, fast);
+            assert_eq!(rate.long_context_threshold, tier);
+            if let Some(boundary) = tier {
+                assert_eq!(long_context_split_threshold(model), boundary);
+                let (i, o) = if boundary == 100_000 {
+                    (5.0, 5.0)
+                } else {
+                    (2.0, 1.5)
+                };
+                check(rate.input_above_200k.unwrap(), input * i);
+                check(rate.output_above_200k.unwrap(), output * o);
+                check(rate.cache_create_above_200k.unwrap(), write * i);
+                check(rate.cache_read_above_200k.unwrap(), read * i);
+            }
+        }
+    }
+
+    #[test]
+    fn cam_direct_api_rates_without_a_cache_write_price() {
+        let map = PricingMap::load_embedded();
+        for (model, input, output, read) in [
+            ("glm-5.4", 1.4, 4.4, 0.26),
+            ("MiniMax-M4", 0.8, 3.1, 0.05),
+            ("MiniMax-M4-Highspeed", 1.6, 6.2, 0.1),
+            ("MiniMax-M3.1-Flash", 0.15, 0.60, 0.015),
+        ] {
+            let rate = map.find(model).unwrap();
+            assert!((rate.input * 1e6 - input).abs() < 1e-9);
+            assert!((rate.output * 1e6 - output).abs() < 1e-9);
+            assert!((rate.cache_read * 1e6 - read).abs() < 1e-9);
+            assert!(rate.cache_read_explicit);
+            assert!(!rate.cache_create_explicit);
+        }
+    }
+
+    #[test]
+    fn cam_unverified_names_do_not_inherit_supplement_prices() {
+        let map = PricingMap::load_embedded();
+        for model in [
+            "gpt-6.2-sol",
+            "gpt-6.2-astra",
+            "gpt-6.1-sol",
+            "gpt-6.1-terra",
+            "claude-opus-5-6",
+            "claude-sonnet-5-6",
+            "claude-sonnet-5-5",
+            "claude-fable-5-2",
+            "claude-mythos-5-2",
+            "claude-haiku-5-5",
+            "glm-5.4",
+            "MiniMax-M4",
+            "MiniMax-M4-Highspeed",
+            "MiniMax-M3.1-Flash",
+        ] {
+            for suffix in ["-preview", "-fast", ":fast", "@eu", "-ultrafast", "-pro"] {
+                let name = format!("{model}{suffix}");
+                assert!(map.find(&name).is_none(), "{name}");
+            }
+        }
+        for model in [
+            "gpt-6-2-sol",
+            "gpt-6.2-astra-healthcare",
+            "gpt-6.1-terra-latest",
+        ] {
+            assert!(map.find(model).is_none(), "{model}");
+        }
+    }
 
     #[test]
     fn loads_embedded_claude_pricing() {
