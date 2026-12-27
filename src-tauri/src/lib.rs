@@ -1,3 +1,17 @@
+#[cfg(feature = "history-diagnostics")]
+#[doc(hidden)]
+pub mod history_diagnostics;
+
+// With the diagnostic feature absent only the original expression remains.
+// The timer is scoped to the expression, including early returns on failure.
+macro_rules! measure {
+    ($stage:expr, $operation:expr) => {{
+        #[cfg(feature = "history-diagnostics")]
+        let _timer = crate::history_diagnostics::Timer::start($stage);
+        $operation
+    }};
+}
+
 mod autostart;
 pub mod collector;
 mod commands;

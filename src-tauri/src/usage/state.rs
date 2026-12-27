@@ -276,7 +276,10 @@ impl CollectionCoordinator {
     {
         // Keep one writer through recovery, persistence and tray publication.
         // Readers only take the runtime lock and never wait on disk I/O.
-        let _flight = self.refresh_lock.lock().unwrap_or_else(|p| p.into_inner());
+        let _flight = measure!(
+            "summary_lock",
+            self.refresh_lock.lock().unwrap_or_else(|p| p.into_inner())
+        );
         let mut requested_trigger = trigger;
         // A date/time-zone change during collection gets one immediate bounded
         // recovery pass. This covers midnight and sleep resume without polling.
@@ -288,8 +291,10 @@ impl CollectionCoordinator {
                     .unwrap_or_else(|poisoned| poisoned.into_inner());
 
                 let reading = self.clock.read();
-                let scope = UsageScope::from_reading(&reading, WINDOW_DAYS);
+                let scope = measure!("scope", UsageScope::from_reading(&reading, WINDOW_DAYS));
                 if pass == 0 && cached_state_is_fresh(&runtime, &reading, &scope) {
+                    #[cfg(feature = "history-diagnostics")]
+                    crate::history_diagnostics::mark("summary_cached");
                     return state_from_runtime(&runtime, &reading);
                 }
 
