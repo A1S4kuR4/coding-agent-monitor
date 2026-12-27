@@ -3,7 +3,7 @@
 Status legend: `[x]` completed for the stated phase; `[ ]` was outstanding at
 the time of that record. Neither checkbox implies a current release gate PASS.
 
-> **v0.5.3 accuracy update for Windows 11 x64.** See the
+> **v0.5.3 was published for Windows 11 x64 on 2026-12-27 (UTC+8).** See the
 > [plan](V0.5.3_DEVELOPMENT_AND_ACCEPTANCE_PLAN.md),
 > [release notes](V0.5.3_RELEASE_NOTES.md) and
 > [verification](V0.5.3_RELEASE_VERIFICATION.md).
@@ -81,6 +81,7 @@ the time of that record. Neither checkbox implies a current release gate PASS.
 | v0.5 release identity, gates and disclosed limits | [Verification](V0.5_RELEASE_VERIFICATION.md), [release notes](V0.5_RELEASE_NOTES.md), [manual walkthrough](V0.5_MANUAL_WALKTHROUGH_2026-09-18.md) |
 | v0.5.1 release scope, gates and public assets | [Development and acceptance plan](V0.5.1_DEVELOPMENT_AND_ACCEPTANCE_PLAN.md), [release notes](V0.5.1_RELEASE_NOTES.md), [verification](V0.5.1_RELEASE_VERIFICATION.md), [pricing maintenance](PRICING_MAINTENANCE.md) |
 | v0.5.2 offline pricing repair | [Plan](V0.5.2_DEVELOPMENT_AND_ACCEPTANCE_PLAN.md), [notes](V0.5.2_RELEASE_NOTES.md), [verification](V0.5.2_RELEASE_VERIFICATION.md) |
+| v0.5.3 usage accuracy | [Plan](V0.5.3_DEVELOPMENT_AND_ACCEPTANCE_PLAN.md), [notes](V0.5.3_RELEASE_NOTES.md), [verification](V0.5.3_RELEASE_VERIFICATION.md) |
 | Documentation audit and remaining maintenance observations | [2026-09-06 audit](DOCUMENTATION_AUDIT_2026-09-06.md) |
 
 ## Phase 1 — Project Scaffold

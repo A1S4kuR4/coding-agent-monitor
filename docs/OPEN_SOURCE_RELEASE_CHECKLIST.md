@@ -4,10 +4,10 @@ This checklist separates publishing the source repository from distributing a
 Windows installer. The source can be published before every installer gate is
 closed, provided the repository is clearly marked pre-release.
 
-[v0.5.2](https://github.com/A1S4kuR4/coding-agent-monitor/releases/tag/v0.5.2)
-is the current Windows 11 x64 release. The [verification record](V0.5.2_RELEASE_VERIFICATION.md)
+[v0.5.3](https://github.com/A1S4kuR4/coding-agent-monitor/releases/tag/v0.5.3)
+is the current Windows 11 x64 release. The [verification record](V0.5.3_RELEASE_VERIFICATION.md)
 covers both installers, checksums, public asset verification and coverage limits.
-The previous release was [v0.5.1](https://github.com/A1S4kuR4/coding-agent-monitor/releases/tag/v0.5.1).
+The previous release was [v0.5.2](https://github.com/A1S4kuR4/coding-agent-monitor/releases/tag/v0.5.2).
 The preparation and v0.1/v0.2
 sections below retain dated evidence (including old sidecar packaging and audit
 counts). They are not current setup instructions or fresh security scans. Use
@@ -219,3 +219,10 @@ did not rebuild, reinstall, or re-run the historical acceptance/security suite.
   pricing requests through the previous and new workers.
 - [x] Publish the annotated tag, MSI, NSIS and SHA-256 file. Verify the public
   downloads against the [frozen artifacts](V0.5.2_RELEASE_VERIFICATION.md).
+
+## v0.5.3 release record (2026-12-27 UTC+8)
+
+- [x] Confirm [PR #35](https://github.com/A1S4kuR4/coding-agent-monitor/pull/35) and main CI, identical merge tree and annotated tag.
+- [x] Verify 209 vendored files against pinned sources and replay both remapped installer payloads.
+- [x] Publish both unsigned Windows x64 installers and the matching checksum file. Verify all three re-downloaded files.
+- [x] Verify the current-user NSIS upgrade from v0.5.2. See the [verification record](V0.5.3_RELEASE_VERIFICATION.md) for the distinct unrun Windows scenarios.

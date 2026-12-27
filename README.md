@@ -11,14 +11,14 @@ v20.0.20 的采集源码与 Antigravity 的 downstream 移植直接编译进产�
 
 > 不打开命令行，也能随时查看本机 Coding Agent 今天用了多少 Token。
 
-> **当前版本为 v0.5.2**。从
-> [GitHub Release](https://github.com/A1S4kuR4/coding-agent-monitor/releases/tag/v0.5.2)
-> 下载 MSI / NSIS 安装包；仅官方支持 Windows 11 x64。安装包未签名，可能出现
-> SmartScreen/未知发布者提示，请核对 Release 附带的 SHA-256 校验值。
-> v0.5.2 补齐了 GPT-6.3 Astra、Gemini Carbon、Neon、Hydrogen 和 Helium 的
-> 离线参考价格。升级后刷新即可重算已有记录。模型缺价时完整费用仍不可用。
-> 成功采集若跳过部分记录，界面不提示，用量可能偏低。旧版 MSI 可能沿用上次的安装目录。
-> 详见[验证记录](docs/V0.5.2_RELEASE_VERIFICATION.md)与[发行说明](docs/V0.5.2_RELEASE_NOTES.md)。
+> **当前版本为 v0.5.3**。从
+> [GitHub Release](https://github.com/A1S4kuR4/coding-agent-monitor/releases/tag/v0.5.3)
+> 下载 NSIS 或 MSI 安装包。仅支持 Windows 11 x64，安装包未签名。请核对随附的 SHA-256 校验值。
+> v0.5.3 修复 Claude Code 和 Claude Desktop 日志漏计、切换时区后沿用旧日期的问题，
+> 并明确周占比和全部 Agent 成本的范围。刷新后历史统计可能上升，系统时区变化可能延迟数分钟生效。
+> 缺价时完整费用仍不可用。部分记录被跳过时成功页面仍不显示提示，用量可能偏低。
+> MSI 可能沿用上次的安装目录。本轮未完成隔离安装、真实切区、睡眠唤醒及非 ASCII 用户目录的完整 GUI 验证。
+> 详见[验证记录](docs/V0.5.3_RELEASE_VERIFICATION.md)与[发行说明](docs/V0.5.3_RELEASE_NOTES.md)。
 
 ## v0.4.0 本地候选包（历史记录）
 
@@ -234,9 +234,9 @@ Rust 采集源码 vendored 进本仓库（含可审计的补丁与定价快照�
 
 # 项目状态
 
-> 已发布版本为 `0.5.2`。发布资产与校验记录见
+> 已发布版本为 `0.5.3`。发布资产与校验记录见
 > [发布清单](docs/OPEN_SOURCE_RELEASE_CHECKLIST.md)；本轮实际结果见
-> [v0.5.2 验证记录](docs/V0.5.2_RELEASE_VERIFICATION.md)。
+> [v0.5.3 验证记录](docs/V0.5.3_RELEASE_VERIFICATION.md)。
 
 v0.3 的主要变化：采集从外部 ccusage sidecar 切换为 vendored 源码 + 单 EXE 隔离
 worker，并对 17 个 Agent 完成非空 fixture 对照；reasoning 分类精度提升；缺价成本语义修正为
