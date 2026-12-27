@@ -119,6 +119,9 @@ fn concurrent_ranges_timezones_sources_and_unknown_cost_are_isolated() {
     let zero = normalized(&request(&empty, 30, "UTC"));
     assert!(zero.days.iter().all(|d| d.total_tokens == 0));
     assert_eq!(zero.estimated_cost_usd, None);
+    assert_eq!(zero.known_cost_usd, None);
+    assert_eq!(zero.priced_token_share, None);
+    assert!(zero.missing_pricing_models.is_empty());
     let json = serde_json::to_value(&asia).unwrap();
     assert_eq!(json["scope"]["timeZone"], "Asia/Shanghai");
     assert!(json.get("last7Days").is_none());
@@ -236,7 +239,108 @@ fn worker_prices_astra_and_gemini_but_keeps_mixed_unknown_costs_unavailable() {
         Some(CostUnknownReason::MissingModelPricing)
     );
     assert_eq!(mixed.estimated_cost_usd, None);
+    assert_eq!(mixed.known_cost_usd, Some(0.424));
+    assert_eq!(mixed.priced_token_share, Some(0.5));
+    assert_eq!(mixed.agents[0].known_cost_usd, mixed.known_cost_usd);
+    assert_eq!(mixed.missing_pricing_models.len(), 1);
+    assert_eq!(mixed.missing_pricing_models[0].agent_id, "antigravity");
     assert_eq!(month.estimated_cost_usd, None);
+    assert_eq!(month.missing_pricing_models, mixed.missing_pricing_models);
+    assert_eq!(month.cost_unknown_reason, mixed.cost_unknown_reason);
+    assert!((month.known_cost_usd.unwrap() - expected.iter().sum::<f64>() - 0.424).abs() < 1e-9);
+    let total = month.days.iter().map(|day| day.total_tokens).sum::<u64>();
+    assert_eq!(
+        month.priced_token_share,
+        Some((total - 121_000) as f64 / total as f64)
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn worker_preserves_the_sol_astra_and_gpt55_subtotal_when_an_unknown_model_is_added() {
+    let root = common::fixture_root("sol-subtotal");
+    let _env = common::isolate_env(&root);
+    supervisor::set_worker_exe_override(env!("CARGO_BIN_EXE_coding-agent-monitor").into());
+    let unknown = "cam-unknown-precision-test";
+    for model in ["gpt-6.3-astra", "gpt-5.5", "gpt-6.2-sol", unknown] {
+        let mut entries = vec![common::codex_line(
+            "2026-01-03T12:00:00Z",
+            model,
+            500,
+            0,
+            20,
+            0,
+        )];
+        if model != unknown {
+            entries.push(common::codex_line(
+                "2026-01-02T12:00:00Z",
+                model,
+                500,
+                0,
+                20,
+                0,
+            ));
+        }
+        common::write_codex_session(&root, &format!("{model}.jsonl"), &entries);
+    }
+    let mut req = request(&root, 7, "UTC");
+    req.agents = vec![AgentSpecV1 {
+        agent: "codex".into(),
+        source: DataSourceV1::Paths {
+            roots: vec![root.join("codex").to_string_lossy().into_owned()],
+        },
+    }];
+    let history = normalized(&req);
+    let full = &history.days[5];
+    let partial = &history.days[6];
+    assert_eq!(full.total_tokens, 1560);
+    assert_eq!(full.estimated_cost_usd, Some(0.0091));
+    assert_eq!(full.known_cost_usd, None);
+    assert_eq!(full.priced_token_share, Some(1.0));
+    assert!(full.missing_pricing_models.is_empty());
+    assert_eq!(partial.total_tokens, 2080);
+    assert_eq!(partial.estimated_cost_usd, None);
+    assert_eq!(partial.known_cost_usd, full.estimated_cost_usd);
+    assert_eq!(partial.priced_token_share, Some(0.75));
+    assert_eq!(partial.agents[0].missing_pricing_models, [unknown]);
+    assert_eq!(partial.agents[0].estimated_cost_usd, None);
+    assert_eq!(partial.agents[0].known_cost_usd, Some(0.0091));
+    assert_eq!(history.estimated_cost_usd, None);
+    assert_eq!(history.known_cost_usd, Some(0.0182));
+    assert_eq!(history.priced_token_share, Some(6.0 / 7.0));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn worker_preserves_explicit_costs_on_a_single_mixed_model_without_guessing_coverage() {
+    let root = common::fixture_root("single-mixed-model");
+    let _env = common::isolate_env(&root);
+    supervisor::set_worker_exe_override(env!("CARGO_BIN_EXE_coding-agent-monitor").into());
+    let model = "cam-mixed-claude";
+    let entry = |stamp, id, cost| common::claude_line(stamp, id, model, 100, 10, 0, cost);
+    common::write_claude_session(
+        &root,
+        "test.jsonl",
+        &[
+            entry("2026-01-02T12:00:00Z", "paid", Some(0.125)),
+            entry("2026-01-02T12:01:00Z", "unknown", None),
+            entry("2026-01-03T12:00:00Z", "other-unknown", None),
+            entry("2026-01-03T12:01:00Z", "zero", Some(0.0)),
+        ],
+    );
+    let history = normalized(&request(&root, 7, "UTC"));
+    for (day, amount) in history.days[5..].iter().zip([0.125, 0.0]) {
+        assert_eq!(day.total_tokens, 220);
+        assert_eq!(day.estimated_cost_usd, None);
+        assert_eq!(day.known_cost_usd, Some(amount));
+        assert_eq!(day.priced_token_share, None);
+        assert_eq!(day.agents[0].known_cost_usd, Some(amount));
+        assert_eq!(day.agents[0].missing_pricing_models, [model]);
+        assert_eq!(day.agents[0].priced_token_share, None);
+    }
+    assert_eq!(history.known_cost_usd, Some(0.125));
+    assert_eq!(history.priced_token_share, None);
+    assert_eq!(history.missing_pricing_models.len(), 1);
     std::fs::remove_dir_all(root).unwrap();
 }
 

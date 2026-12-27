@@ -215,7 +215,7 @@ fn from_vendor_report(
         // The vendor emits `totalCost` as a plain f64 that counts unpriced
         // models as zero; the record-level cost is only meaningful when at
         // least one priced model contributed.
-        let any_priced = breakdowns.iter().any(|entry| !entry.missing_pricing);
+        let any_priced = breakdowns.iter().any(|entry| entry.cost.is_some());
         let cost = if any_priced {
             row.get("totalCost")
                 .and_then(Value::as_f64)
@@ -328,9 +328,8 @@ fn model_breakdowns(agent_row: &Value) -> Result<Vec<ModelBreakdown>, CollectorE
                 vendor: VENDOR_ID.to_string(),
                 details: "model breakdown is missing `modelName`".to_string(),
             })?;
-        // The vendored core serializes `missingPricing` on model breakdowns
-        // (0002 patch extension). It is authoritative: a missing-pricing
-        // model's `cost` is a zero placeholder, never a priced zero.
+        // A mixed model may include explicitly priced requests even when
+        // the offline table lacks a rate for the other requests.
         let missing_pricing = entry
             .get("missingPricing")
             .and_then(Value::as_bool)
@@ -347,7 +346,10 @@ fn model_breakdowns(agent_row: &Value) -> Result<Vec<ModelBreakdown>, CollectorE
                 vendor: VENDOR_ID.to_string(),
                 details: "model breakdown is missing `reasoningTokens`".to_string(),
             })?;
-        let cost = if missing_pricing {
+        // Only explicit vendor evidence distinguishes a genuine priced
+        // zero from the placeholder for entirely unpriced usage.
+        let has_priced_usage = entry.get("hasPricedUsage").and_then(Value::as_bool) == Some(true);
+        let cost = if missing_pricing && !has_priced_usage {
             None
         } else {
             entry

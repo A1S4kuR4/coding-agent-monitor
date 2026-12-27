@@ -464,6 +464,12 @@ fn production_refresh_unpriced_only_agent_has_null_day_cost() {
         .expect("day present");
     assert_eq!(today.total_tokens, 15);
     assert_eq!(today.estimated_cost_usd, None);
+    assert_eq!(today.known_cost_usd, None);
+    assert_eq!(today.priced_token_share, Some(0.0));
+    assert_eq!(
+        today.agents[0].missing_pricing_models,
+        ["cam-unpriced-probe-model"]
+    );
     std::fs::remove_dir_all(&root).ok();
 }
 
@@ -497,7 +503,14 @@ fn production_refresh_mixed_priced_and_unpriced_day_cost_is_null() {
     assert_eq!(day_usage.total_tokens, 348);
     assert_eq!(
         day_usage.estimated_cost_usd, None,
-        "a day with any unpriced contribution must not show a partial cost"
+        "a partial cost must not be reported as a complete estimate"
+    );
+    assert_eq!(day_usage.known_cost_usd, Some(0.125));
+    assert_eq!(day_usage.priced_token_share, Some(333.0 / 348.0));
+    assert_eq!(day_usage.agents[0].known_cost_usd, Some(0.125));
+    assert_eq!(
+        day_usage.agents[0].missing_pricing_models,
+        ["cam-unpriced-probe-model"]
     );
     std::fs::remove_dir_all(&root).ok();
 }

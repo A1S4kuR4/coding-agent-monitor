@@ -36,7 +36,7 @@ pub struct ModelUsage {
 /// straight from ccusage; `models` is an informational breakdown for the
 /// expandable view and may not reproduce `tokens` exactly (residual
 /// unattributed tokens), so the agent figure wins for every total.
-#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentUsage {
     pub id: String,
@@ -50,6 +50,28 @@ pub struct AgentUsage {
     /// known components, including reasoning, have been accounted for.
     pub unclassified_tokens: u64,
     pub models: Vec<ModelUsage>,
+    #[serde(default)]
+    pub estimated_cost_usd: Option<f64>,
+    #[serde(default)]
+    pub cost_unknown_reason: Option<CostUnknownReason>,
+    /// Priced subset only when the full estimate is unavailable. A priced
+    /// zero is distinct from no priced observations.
+    #[serde(default)]
+    pub known_cost_usd: Option<f64>,
+    /// Token-weighted coverage in 0..=1, if attribution can be verified.
+    #[serde(default)]
+    pub priced_token_share: Option<f64>,
+    #[serde(default)]
+    pub missing_pricing_models: Vec<String>,
+}
+
+/// A pricing gap is keyed by agent and the original model ID. Display
+/// names can be shared by multiple models and are unsuitable as keys.
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(rename_all = "camelCase")]
+pub struct MissingPricingModel {
+    pub agent_id: String,
+    pub model_name: String,
 }
 
 /// A day's token composition by type. Known source-specific thinking/reasoning
@@ -66,7 +88,7 @@ pub struct TokenBreakdown {
     pub unclassified_tokens: u64,
 }
 
-/// Why a day's `estimated_cost_usd` is `None` even though the day has usage.
+/// Why an aggregate's `estimated_cost_usd` is `None` even though the day has usage.
 /// A no-usage day needs no reason (it is already visible through
 /// `total_tokens == 0`); this only explains "usage exists but no complete
 /// estimate could be computed".
@@ -74,8 +96,7 @@ pub struct TokenBreakdown {
 #[serde(rename_all = "camelCase")]
 pub enum CostUnknownReason {
     /// At least one contributing model has no price in the vendored offline
-    /// price table, so no complete estimate exists and a partial sum (or a
-    /// faked `$0.00`) must never be shown instead.
+    /// price table. A known subtotal can be shown separately.
     MissingModelPricing,
 }
 
@@ -146,6 +167,15 @@ pub struct DailyUsage {
     /// Why the cost is unknown despite usage being present; `None` when the
     /// cost is known or the day has no usage to price.
     pub cost_unknown_reason: Option<CostUnknownReason>,
+    /// Priced subset only when the full estimate is unavailable. A priced
+    /// zero is distinct from no priced observations.
+    #[serde(default)]
+    pub known_cost_usd: Option<f64>,
+    /// Token-weighted coverage in 0..=1, if attribution can be verified.
+    #[serde(default)]
+    pub priced_token_share: Option<f64>,
+    #[serde(default)]
+    pub missing_pricing_models: Vec<MissingPricingModel>,
     /// Cache-input share `cacheRead / (input + cacheRead + cacheCreation)` as a
     /// ratio in `0..=1`, or `None` when the denominator is zero. Never named a
     /// "saving ratio" because it has no counterfactual.
@@ -175,5 +205,16 @@ pub struct HistoryUsage {
     pub collected_at: String,
     pub days: Vec<DailyUsage>,
     pub estimated_cost_usd: Option<f64>,
+    #[serde(default)]
+    pub cost_unknown_reason: Option<CostUnknownReason>,
+    /// Priced subset only when the full estimate is unavailable. A priced
+    /// zero is distinct from no priced observations.
+    #[serde(default)]
+    pub known_cost_usd: Option<f64>,
+    /// Token-weighted coverage in 0..=1, if attribution can be verified.
+    #[serde(default)]
+    pub priced_token_share: Option<f64>,
+    #[serde(default)]
+    pub missing_pricing_models: Vec<MissingPricingModel>,
     pub coverage: CoverageInfo,
 }
