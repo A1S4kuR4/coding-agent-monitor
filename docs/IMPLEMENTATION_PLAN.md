@@ -6,8 +6,10 @@ the time of that record. Neither checkbox implies a current release gate PASS.
 > **v0.5.4 is an unpublished Windows 11 x64 candidate.** See the
 > [development plan](V0.5.4_DEVELOPMENT_AND_ACCEPTANCE_PLAN.md) and
 > [acceptance record](V0.5.4_RELEASE_VERIFICATION.md) for the measured history
-> waits, keyboard and chart checks, outstanding native tests, and two input
-> compatibility findings also reproduced on v0.5.3.
+> waits, keyboard and chart checks and outstanding native tests. The
+> [accuracy follow-up](V0.5.4_ACCURACY_VERIFICATION.md) covers the Codex
+> whitespace and Claude timestamp fixes, their regression tests and the
+> remaining verification limits.
 >
 > **v0.5.3 was published for Windows 11 x64 on 2026-12-27 (UTC+8).** See the
 > [plan](V0.5.3_DEVELOPMENT_AND_ACCEPTANCE_PLAN.md),
