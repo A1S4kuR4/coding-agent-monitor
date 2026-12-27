@@ -288,7 +288,7 @@ v0.3 延续同一签名策略与披露。
 
 ## 本地开发
 
-需要 Windows 11 x64、Node.js 20+、pnpm 10.33.0、Rust stable，以及 Tauri 2 的
+需要 Windows 11 x64、Node.js 24 LTS（亦支持 22.18+ 的 22.x）、pnpm 10.33.0、Rust stable，以及 Tauri 2 的
 Windows 前置依赖（MSVC 工具链与 WebView2）。完整检查与升级说明见
 [`CONTRIBUTING.md`](CONTRIBUTING.md)。
 

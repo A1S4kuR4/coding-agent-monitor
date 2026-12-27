@@ -1,22 +1,16 @@
 import { defineConfig } from "@playwright/test";
 
-/**
- * Browser E2E for the dashboard. Reuses the Vite dev server already pinned to
- * the Tauri port (strictPort 1420) and drives the real React app through the
- * `e2e.html` harness, which boots it with mocked Tauri IPC against a fixed
- * fixture. Tests force the dark color scheme so the dark-warm presentation is
- * deterministic.
- *
- * Uses the system Edge/Chrome channel so no Playwright browser download is
- * needed on Windows.
- */
+// Keep the synthetic IPC harness separate from Tauri and the history run.
+// Probe the port without sending an HTTP request to an unknown server.
+const port = 55842;
+
 export default defineConfig({
   testDir: "./e2e",
   timeout: 45_000,
   fullyParallel: true,
   reporter: [["list"]],
   use: {
-    baseURL: "http://127.0.0.1:1420",
+    baseURL: `http://127.0.0.1:${port}`,
     colorScheme: "dark",
     channel: "msedge",
     // Text-only verification only: never emit screenshot/video/trace artifacts,
@@ -26,9 +20,10 @@ export default defineConfig({
     trace: "off",
   },
   webServer: {
-    command: "pnpm dev",
-    url: "http://127.0.0.1:1420",
-    reuseExistingServer: true,
+    command: `node node_modules/vite/bin/vite.js --host 127.0.0.1 --strictPort --port ${port}`,
+    env: { VITE_CAM_HISTORY_DIAGNOSTICS: "0" },
+    port,
+    reuseExistingServer: false,
     timeout: 60_000,
   },
 });
