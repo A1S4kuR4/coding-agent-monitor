@@ -3,6 +3,13 @@
 Status legend: `[x]` completed for the stated phase; `[ ]` was outstanding at
 the time of that record. Neither checkbox implies a current release gate PASS.
 
+> **v0.5.6 is a local Windows 11 x64 candidate, unpublished (2026-12-27).**
+> See the [plan](V0.5.6_DEVELOPMENT_AND_ACCEPTANCE_PLAN.md),
+> [price audit](V0.5.6_PRICING_AUDIT.md), [independent update study](V0.5.6_PRICING_UPDATE_DESIGN.md),
+> [candidate notes](V0.5.6_RELEASE_NOTES.md), [verification](V0.5.6_RELEASE_VERIFICATION.md)
+> and [license inventory](V0.5.6_LICENSE_INVENTORY.md).
+> The installed and published version remains v0.5.5.
+>
 > **[v0.5.5](https://github.com/A1S4kuR4/coding-agent-monitor/releases/tag/v0.5.5) was published for Windows 11 x64 on 2026-12-27 (UTC+8).**
 > See the [release notes](V0.5.5_RELEASE_NOTES.md), [plan](V0.5.5_DEVELOPMENT_AND_ACCEPTANCE_PLAN.md),
 > [verification record](V0.5.5_RELEASE_VERIFICATION.md) and
