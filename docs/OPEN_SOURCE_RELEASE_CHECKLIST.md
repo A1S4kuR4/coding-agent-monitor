@@ -4,10 +4,10 @@ This checklist separates publishing the source repository from distributing a
 Windows installer. The source can be published before every installer gate is
 closed, provided the repository is clearly marked pre-release.
 
-[v0.5.5](https://github.com/A1S4kuR4/coding-agent-monitor/releases/tag/v0.5.5)
-is the current Windows 11 x64 release. The [verification record](V0.5.5_RELEASE_VERIFICATION.md)
-covers public downloads, the current-user upgrade, dependency checks and remaining gaps.
-The previous release was [v0.5.4](https://github.com/A1S4kuR4/coding-agent-monitor/releases/tag/v0.5.4).
+[v0.5.6](https://github.com/A1S4kuR4/coding-agent-monitor/releases/tag/v0.5.6)
+is the current Windows 11 x64 release. The [verification record](V0.5.6_RELEASE_VERIFICATION.md)
+covers model pricing, package checks, public downloads and outstanding native checks.
+The previous release was [v0.5.5](https://github.com/A1S4kuR4/coding-agent-monitor/releases/tag/v0.5.5).
 The preparation and v0.1/v0.2
 sections below retain dated evidence (including old sidecar packaging and audit
 counts). They are not current setup instructions or fresh security scans. Use
@@ -241,3 +241,10 @@ did not rebuild, reinstall, or re-run the historical acceptance/security suite.
 - [x] Re-download each draft and public asset and match all checksums.
 - [x] Verify the current-user NSIS upgrade from v0.5.4.
 - [x] Confirm that GitHub marked all 18 original alerts fixed. See the [verification record](V0.5.5_RELEASE_VERIFICATION.md) for remaining coverage limits and the chrono maintenance advisory.
+
+## v0.5.6 release record (2026-12-27 UTC+8)
+
+- [x] Verify [PR #39](https://github.com/A1S4kuR4/coding-agent-monitor/pull/39), main CI, the matching merge tree and annotated tag.
+- [x] Reproduce 214 vendored files, verify both unsigned Windows installer payloads and replay 138 pricing requests per package.
+- [x] Verify the SHA-256 digests of all three draft and public downloads.
+- [x] Check the current-user NSIS upgrade from v0.5.5 and GPT-6.2 Sol pricing. See the [verification record](V0.5.6_RELEASE_VERIFICATION.md) for the scope and remaining gaps.

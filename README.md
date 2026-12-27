@@ -11,22 +11,14 @@ v20.0.20 的采集源码与 Antigravity 的 downstream 移植直接编译进产�
 
 > 不打开命令行，也能随时查看本机 Coding Agent 今天用了多少 Token。
 
-> **当前版本为 v0.5.5**。从
-> [GitHub Release](https://github.com/A1S4kuR4/coding-agent-monitor/releases/tag/v0.5.5)
+> **当前版本为 v0.5.6**。从
+> [GitHub Release](https://github.com/A1S4kuR4/coding-agent-monitor/releases/tag/v0.5.6)
 > 下载 NSIS 或 MSI 安装包。仅支持 Windows 11 x64，安装包未签名。请核对随附的 SHA-256 校验值。
-> 本版更新 Tauri 及相关依赖，加强开发服务隔离与持续集成安全检查。
-> 18 个数据源、统计口径、离线价格和 v1 快照格式保持不变。
-> 大型日志的采集仍可能耗时。缺价时完整费用不可用，部分记录被跳过时用量可能偏低。
+> 本版新增 GPT-6.2 Sol 等 14 个模型的离线价格。部分模型缺价时显示可确认的小计和缺价明细。
+> 估算与实际账单可能有差异。旧快照可能缺少明细，成功刷新后更新。
 > 升级请沿用原安装包类型。MSI 可能沿用上次的安装目录。
-> 详见[发行说明](docs/V0.5.5_RELEASE_NOTES.md)和[验证记录](docs/V0.5.5_RELEASE_VERIFICATION.md)。
-
-## v0.5.6 本地候选（未发布）
-
-新增 14 个型号的离线价格。完整估算缺失时，有可靠小计就标为“部分”，
-全部缺价时给出原因。鼠标悬停或 Tab 聚焦可看明细，用 Enter 或空格固定，Escape 关闭。
-价格为估算值，覆盖率按可归属 Token 计算。原有 v1 快照刷新前可能没有新明细。
-见[候选说明](docs/V0.5.6_RELEASE_NOTES.md)、[核价记录](docs/V0.5.6_PRICING_AUDIT.md)
-和[验证记录](docs/V0.5.6_RELEASE_VERIFICATION.md)。
+> 详见[发行说明](docs/V0.5.6_RELEASE_NOTES.md)、[核价记录](docs/V0.5.6_PRICING_AUDIT.md)
+> 和[验证记录](docs/V0.5.6_RELEASE_VERIFICATION.md)。
 
 ## v0.4.0 本地候选包（历史记录）
 
@@ -101,9 +93,10 @@ Codex
   30 日可按周查看或切到按日横向滚动。用方向键、Home 和 End 移动焦点，Enter 查看明细，Escape 关闭。成功采集跳过可恢复记录时，
   界面不显示覆盖提示；公共摘要仍保留诊断数据，显示的用量可能只包含已接受记录。
   成功查询缺日补零只表示没有记录。任一有用量日成本未知时，完整金额仍为空。
-  v0.5.6 候选可单列已知小计和缺价模型。今日显示全体，区间与所选日或周的成本跟随 Agent 筛选。
+  有可靠依据时单列已知小计和缺价模型。今日显示全体，区间与所选日或周的成本跟随 Agent 筛选。
   30 日仅用户查看/手动刷新时采集，托盘后台与跨重启快照仍保持七日范围。
-- 可用时显示预估 USD 成本、缓存输入占比与数据更新时间。
+- 可用时显示预估 USD 成本、缓存输入占比与数据更新时间。悬停或按 Tab 聚焦缺价提示可查看明细，
+  Enter 或空格固定，Escape 关闭。覆盖率按能确定归属的 Token 计算。
 - 手动刷新、加载/空/错误状态；刷新失败时保留最近成功数据并提供重试。
 
 不设计复杂 BI Dashboard。
@@ -243,9 +236,9 @@ Rust 采集源码 vendored 进本仓库（含可审计的补丁与定价快照�
 
 # 项目状态
 
-> 已发布版本为 `0.5.5`。安装包与校验结果见
+> 已发布版本为 `0.5.6`。安装包与校验结果见
 > [发布清单](docs/OPEN_SOURCE_RELEASE_CHECKLIST.md)与
-> [v0.5.5 验证记录](docs/V0.5.5_RELEASE_VERIFICATION.md)。
+> [v0.5.6 验证记录](docs/V0.5.6_RELEASE_VERIFICATION.md)。
 
 v0.3 的主要变化：采集从外部 ccusage sidecar 切换为 vendored 源码 + 单 EXE 隔离
 worker，并对 17 个 Agent 完成非空 fixture 对照；reasoning 分类精度提升；缺价成本语义修正为
