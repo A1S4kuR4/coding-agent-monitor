@@ -108,6 +108,7 @@ const en = {
     "Bar height scales to the busiest day of the window; filtering rescales the chart.",
   scaleAgent: (name: string) => `Bar height scales to ${name}’s busiest day.`,
   dayDetailRegion: "Selected day details",
+  periodDetailRegion: "Selected period details",
   footerLastRefresh: "Last successful refresh",
   footerUpdated: (rel: string) => `Updated ${rel}`,
   justNow: "just now",
@@ -116,6 +117,7 @@ const en = {
   daysAgo: (d: number) => `${d}d ago`,
   tooltipTokensTotal: (n: string) => `${n} tokens total`,
   tooltipOfDay: (pct: string) => `${pct}% of day`,
+  tooltipOfPeriod: (pct: string) => `${pct}% of the selected period`,
   includesReasoning: (n: string) => `Agent total includes ${n} reasoning`,
   includesUnclassified: (n: string) =>
     `Agent total includes ${n} unclassified tokens`,
@@ -123,6 +125,7 @@ const en = {
     `~${pct} cached input across ${models} models`,
   modelComp: { in: "in", out: "out", cacheRead: "cache read", creation: "creation" },
   costValue: (usd: string) => `Est. cost ${usd}`,
+  allAgentsCost: (text: string) => `All agents · ${text}`,
   costUnavailable: "Est. cost unavailable",
   costMissingPrices: "Est. cost unavailable — missing model prices",
   costNoUsage: "Est. cost N/A — no usage",
@@ -137,8 +140,8 @@ const en = {
   ariaTotal: (n: string) => `${n} tokens total.`,
   ariaAgentShare: (name: string, n: string, pct: string) =>
     `${name}: ${n} tokens (${pct}%).`,
-  ariaAgentOfDay: (name: string, n: string, pct: string) =>
-    `${name} ${n} tokens (${pct}% of day).`,
+  ariaFilteredAgent: (name: string, n: string, share: string) =>
+    `${name} ${n} tokens (${share}).`,
   // Minimal preferences section (T05): launch behaviour + language only — no
   // settings centre. The first-close notice explains tray residency once.
   settingsTitle: "Preferences",
@@ -248,6 +251,7 @@ const zhCN: Dict = {
   scaleAll: "柱高按窗口内最大日缩放；切换筛选会重新缩放。",
   scaleAgent: (name: string) => `柱高按 ${name} 的最大日缩放。`,
   dayDetailRegion: "所选日期详情",
+  periodDetailRegion: "所选时段详情",
   footerLastRefresh: "最近成功刷新",
   footerUpdated: (rel: string) => `更新于 ${rel}`,
   justNow: "刚刚",
@@ -256,12 +260,14 @@ const zhCN: Dict = {
   daysAgo: (d: number) => `${d} 天前`,
   tooltipTokensTotal: (n: string) => `Token 合计 ${n}`,
   tooltipOfDay: (pct: string) => `占当日 ${pct}%`,
+  tooltipOfPeriod: (pct: string) => `占所选时段 ${pct}%`,
   includesReasoning: (n: string) => `Agent 总量包含 ${n} 推理`,
   includesUnclassified: (n: string) => `Agent 总量包含 ${n} 未分类 Token`,
   cacheAcrossModels: (pct: string, models: number) =>
     `跨 ${models} 个模型约 ${pct} 缓存输入`,
   modelComp: { in: "输入", out: "输出", cacheRead: "缓存读取", creation: "缓存创建" },
   costValue: (usd: string) => `预估成本 ${usd}`,
+  allAgentsCost: (text: string) => `全部 Agent · ${text}`,
   costUnavailable: "预估成本不可用",
   costMissingPrices: "预估成本不可用 — 缺少模型价格",
   costNoUsage: "预估成本不适用 — 无用量",
@@ -273,8 +279,8 @@ const zhCN: Dict = {
   ariaTotal: (n: string) => `Token 合计 ${n}。`,
   ariaAgentShare: (name: string, n: string, pct: string) =>
     `${name}:${n} Token(${pct}%)。`,
-  ariaAgentOfDay: (name: string, n: string, pct: string) =>
-    `${name} ${n} Token，占当日 ${pct}%。`,
+  ariaFilteredAgent: (name: string, n: string, share: string) =>
+    `${name} ${n} Token，${share}。`,
   settingsTitle: "偏好设置",
   languageLabel: "语言",
   languageSystem: "跟随系统",

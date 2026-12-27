@@ -462,6 +462,21 @@ describe("buildWeekBuckets (review B2)", () => {
     expect(bucket.cacheReadShare).toBeCloseTo(2 / 3, 6);
   });
 
+  it("R4 distinguishes a week without usage from a priced zero", () => {
+    const empty = day("2026-08-24", []);
+    const free = pricedDay("2026-08-25", [["codex", "Codex", 450]], {
+      estimatedCostUsd: 0,
+    });
+    expect(buildWeekBuckets([empty])[0]).toMatchObject({
+      estimatedCostUsd: null,
+      costUnknownReason: null,
+    });
+    expect(buildWeekBuckets([empty, free])[0]).toMatchObject({
+      estimatedCostUsd: 0,
+      costUnknownReason: null,
+    });
+  });
+
   it("never fakes a bucket cost: one unpriced day with usage poisons the sum", () => {
     const days = [
       pricedDay("2026-08-24", [["claude", "Claude Code", 100]], {
